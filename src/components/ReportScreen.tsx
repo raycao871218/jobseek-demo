@@ -16,8 +16,9 @@ export function ReportScreen() {
   }
 
   return (
-    <section className="safe-bottom space-y-4 px-5 py-5">
-      <div className="rounded-lg border border-line bg-slate-50 p-4">
+    <section className="safe-bottom bg-slate-50 px-6 py-6">
+      <div className="mx-auto max-w-7xl space-y-6">
+      <div className="rounded-lg border border-line bg-white p-5">
         <p className="text-xs font-medium uppercase tracking-wide text-muted">Final decision</p>
         <div className="mt-3 flex items-end justify-between gap-3">
           <div>
@@ -35,41 +36,45 @@ export function ReportScreen() {
         </div>
       </div>
 
-      <section className="rounded-lg border border-line p-4">
-        <h2 className="text-sm font-semibold">Competency summary</h2>
-        <div className="mt-4 space-y-4">
-          {finalReport.competency_summaries.map((item) => (
-            <div key={item.competency}>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium">{item.competency}</p>
-                <p className={scoreTone(item.score)}>{item.score.toFixed(1)}</p>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-teal-700"
-                  style={{ width: `${Math.min(100, item.score * 10)}%` }}
-                />
-              </div>
-              <p className="mt-2 text-xs leading-5 text-muted">{item.summary}</p>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(360px,0.85fr)_1fr]">
+        <div className="space-y-6">
+          <section className="rounded-lg border border-line bg-white p-5">
+            <h2 className="text-sm font-semibold">Competency summary</h2>
+            <div className="mt-4 space-y-4">
+              {finalReport.competency_summaries.map((item) => (
+                <div key={item.competency}>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium">{item.competency}</p>
+                    <p className={scoreTone(item.score)}>{item.score.toFixed(1)}</p>
+                  </div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-teal-700"
+                      style={{ width: `${Math.min(100, item.score * 10)}%` }}
+                    />
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-muted">{item.summary}</p>
+                </div>
+              ))}
             </div>
-          ))}
+          </section>
+
+          <SignalList
+            title="Strengths"
+            icon={<CheckCircle2 size={17} />}
+            items={finalReport.strengths}
+            tone="positive"
+          />
+          <SignalList
+            title="Risks"
+            icon={<ShieldAlert size={17} />}
+            items={finalReport.risks}
+            tone="risk"
+          />
         </div>
-      </section>
 
-      <SignalList
-        title="Strengths"
-        icon={<CheckCircle2 size={17} />}
-        items={finalReport.strengths}
-        tone="positive"
-      />
-      <SignalList
-        title="Risks"
-        icon={<ShieldAlert size={17} />}
-        items={finalReport.risks}
-        tone="risk"
-      />
-
-      <section className="rounded-lg border border-line p-4">
+        <div className="space-y-6">
+      <section className="rounded-lg border border-line bg-white p-5">
         <h2 className="text-sm font-semibold">Question evaluations</h2>
         <div className="mt-3 divide-y divide-line">
           {finalReport.question_evaluations.map((item, index) => (
@@ -95,7 +100,7 @@ export function ReportScreen() {
         </div>
       </section>
 
-      <section className="rounded-lg border border-line p-4">
+      <section className="rounded-lg border border-line bg-white p-5">
         <div className="flex items-center gap-2">
           <Flag className="text-teal-700" size={17} />
           <h2 className="text-sm font-semibold">Final feedback</h2>
@@ -112,6 +117,9 @@ export function ReportScreen() {
       >
         Start another interview
       </button>
+        </div>
+      </div>
+      </div>
     </section>
   );
 }
@@ -242,4 +250,3 @@ function ReportFeedbackForm({ sessionId }: { sessionId: string }) {
     </form>
   );
 }
-

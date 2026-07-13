@@ -71,6 +71,155 @@ export interface CVResponse {
   cv: CandidateCV;
 }
 
+export type ProfileConfidence = "low" | "medium" | "high";
+export type FitVerdict = "strong_fit" | "good_fit" | "moderate_fit" | "weak_fit" | "poor_fit";
+export type ApplicationMaterialLanguage = "en" | "zh";
+export type ApplicationMaterialStyle = "ats_friendly" | "impact_driven" | "concise";
+
+export interface CandidateSkill {
+  name: string;
+  category: string;
+  proficiency?: string | null;
+  years?: number | null;
+  evidence: string[];
+}
+
+export interface ProfileCompletionQuestion {
+  id: string;
+  field: string;
+  question: string;
+  reason: string;
+  priority: number;
+  answered: boolean;
+}
+
+export interface ProfileCompletionAnswer {
+  question_id: string;
+  answer: string;
+  created_at: string;
+}
+
+export interface CandidateProfile {
+  id: string;
+  user_id: string;
+  headline?: string | null;
+  summary?: string | null;
+  years_of_experience?: number | null;
+  skills: CandidateSkill[];
+  experiences: unknown[];
+  projects: unknown[];
+  education: unknown[];
+  certifications: unknown[];
+  behavioral_profile?: unknown | null;
+  career_preferences?: unknown | null;
+  star_examples: unknown[];
+  completion_questions: ProfileCompletionQuestion[];
+  completion_answers: ProfileCompletionAnswer[];
+  source_cv_ids: string[];
+  version: number;
+  completeness_score: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CandidateProfileResponse {
+  profile: CandidateProfile;
+}
+
+export interface MatchedRequirement {
+  requirement: string;
+  priority: string;
+  evidence: string;
+  strength: string;
+}
+
+export interface FitGap {
+  requirement: string;
+  priority: string;
+  severity: string;
+  reason: string;
+  suggested_probe?: string | null;
+}
+
+export interface InterviewFocusArea {
+  name: string;
+  priority: "high" | "medium" | "low";
+  reason: string;
+  suggested_questions: string[];
+}
+
+export interface JobFitEvaluation {
+  id: string;
+  user_id: string;
+  profile_id: string;
+  source_profile_version: number;
+  job_id?: string | null;
+  cv_id?: string | null;
+  role_title: string;
+  company_name?: string | null;
+  level?: string | null;
+  job_description: string;
+  overall_score: number;
+  verdict: FitVerdict;
+  technical_score: number;
+  experience_score: number;
+  domain_score: number;
+  communication_score?: number | null;
+  career_alignment_score?: number | null;
+  matched_requirements: MatchedRequirement[];
+  gaps: FitGap[];
+  evidence_highlights: unknown[];
+  interview_focus_areas: InterviewFocusArea[];
+  recommended_rule_ids: string[];
+  summary: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobFitEvaluationResponse {
+  evaluation: JobFitEvaluation;
+}
+
+export interface JobFitEvaluationsResponse {
+  evaluations: JobFitEvaluation[];
+}
+
+export interface MissingInfoQuestion {
+  field: string;
+  question: string;
+  reason: string;
+  priority: number;
+}
+
+export interface ApplicationMaterial {
+  id: string;
+  user_id: string;
+  profile_id: string;
+  source_profile_version: number;
+  job_fit_evaluation_id?: string | null;
+  job_id?: string | null;
+  cv_id?: string | null;
+  role_title: string;
+  company_name?: string | null;
+  job_description: string;
+  language: ApplicationMaterialLanguage;
+  style: ApplicationMaterialStyle;
+  positioning_summary: string;
+  tailored_cv: string;
+  cover_letter: string;
+  missing_info_questions: MissingInfoQuestion[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApplicationMaterialResponse {
+  material: ApplicationMaterial;
+}
+
+export interface ApplicationMaterialsResponse {
+  materials: ApplicationMaterial[];
+}
+
 export interface InterviewBlueprint {
   language: "en";
   role_title: string;
@@ -168,6 +317,7 @@ export interface CreateInterviewPayload {
   user_id?: string;
   cv_id?: string;
   job_id?: string;
+  fit_evaluation_id?: string;
   industry_id?: string;
   job_description: string;
   candidate_resume: string;

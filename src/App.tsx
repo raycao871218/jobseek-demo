@@ -17,16 +17,16 @@ export function App() {
 
   return (
     <main className="min-h-screen bg-slate-100 text-ink">
-      <div className="mx-auto min-h-screen w-full max-w-[430px] bg-white shadow-soft">
-        <header className="sticky top-0 z-20 border-b border-line bg-white/95 px-5 py-4 backdrop-blur">
-          <div className="flex items-center justify-between gap-3">
+      <div className="min-h-screen w-full bg-white">
+        <header className="sticky top-0 z-20 border-b border-line bg-white/95 px-6 py-4 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="grid h-9 w-9 place-items-center rounded-lg bg-teal-700 text-white">
                 {stage === "prepare" ? <ClipboardList size={19} /> : <MessageSquareText size={19} />}
               </div>
               <div>
-                <p className="text-sm font-semibold leading-5">AI Interview</p>
-                <p className="text-xs text-muted">English interview assistant</p>
+                <p className="text-base font-semibold leading-5">AI Interview Workspace</p>
+                <p className="text-xs text-muted">Profile · Job fit · Mock interview</p>
               </div>
             </div>
             {stage !== "prepare" ? (
@@ -43,14 +43,16 @@ export function App() {
         </header>
 
         {error ? (
-          <div className="mx-5 mt-4 flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div className="mx-auto mt-4 flex max-w-7xl gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             <AlertCircle className="mt-0.5 shrink-0" size={16} />
             <p>{error}</p>
           </div>
         ) : null}
 
         {loading && stage === "prepare" ? (
-          <div className="px-5 py-10 text-sm text-muted">Preparing your interview...</div>
+          <div className="mx-auto max-w-7xl px-6 py-10 text-sm text-muted">
+            Preparing your interview...
+          </div>
         ) : null}
 
         {stage === "prepare" ? <PrepareScreen /> : null}
@@ -60,4 +62,3 @@ export function App() {
     </main>
   );
 }
-
