@@ -11,6 +11,7 @@ import type {
   CVsResponse,
   JobFitEvaluationResponse,
   JobFitEvaluationsResponse,
+  RecruitmentJobResponse,
   RecruitmentJobsResponse,
   SessionResponse,
   SubmitAnswerResponse,
@@ -53,6 +54,16 @@ export function createInterview(payload: CreateInterviewPayload) {
 
 export function listRecruitmentJobs() {
   return request<RecruitmentJobsResponse>("/v1/recruitment-jobs?status=open");
+}
+
+export function createRecruitmentJob(payload: {
+  title: string;
+  job_description: string;
+}) {
+  return request<RecruitmentJobResponse>("/v1/recruitment-jobs", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
 }
 
 export function listUserCvs(userId: string) {

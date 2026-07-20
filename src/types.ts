@@ -53,6 +53,10 @@ export interface RecruitmentJobsResponse {
   jobs: RecruitmentJob[];
 }
 
+export interface RecruitmentJobResponse {
+  job: RecruitmentJob;
+}
+
 export interface CandidateCV {
   id: string;
   user_id: string;
@@ -102,6 +106,7 @@ export interface ProfileCompletionAnswer {
 export interface CandidateProfile {
   id: string;
   user_id: string;
+  identity?: unknown | null;
   headline?: string | null;
   summary?: string | null;
   years_of_experience?: number | null;
@@ -112,7 +117,10 @@ export interface CandidateProfile {
   certifications: unknown[];
   behavioral_profile?: unknown | null;
   career_preferences?: unknown | null;
+  writing_style?: unknown | null;
   star_examples: unknown[];
+  source_records?: unknown[];
+  application_calibration?: unknown[];
   completion_questions: ProfileCompletionQuestion[];
   completion_answers: ProfileCompletionAnswer[];
   source_cv_ids: string[];
@@ -139,6 +147,32 @@ export interface FitGap {
   severity: string;
   reason: string;
   suggested_probe?: string | null;
+}
+
+export interface ScoreBreakdownItem {
+  impact: "positive" | "negative";
+  dimension: string;
+  label: string;
+  score_delta: number;
+  reason: string;
+  evidence?: string | null;
+}
+
+export type RequirementCoverageStatus =
+  | "covered"
+  | "synonym_only"
+  | "missing_have_it"
+  | "true_gap"
+  | "covered_by_senior_evidence"
+  | "not_applicable";
+
+export interface RequirementCoverageItem {
+  requirement: string;
+  priority: string;
+  status: RequirementCoverageStatus;
+  evidence?: string | null;
+  note: string;
+  action?: string | null;
 }
 
 export interface InterviewFocusArea {
@@ -168,6 +202,8 @@ export interface JobFitEvaluation {
   career_alignment_score?: number | null;
   matched_requirements: MatchedRequirement[];
   gaps: FitGap[];
+  requirement_coverage: RequirementCoverageItem[];
+  score_breakdown: ScoreBreakdownItem[];
   evidence_highlights: unknown[];
   interview_focus_areas: InterviewFocusArea[];
   recommended_rule_ids: string[];
@@ -191,6 +227,31 @@ export interface MissingInfoQuestion {
   priority: number;
 }
 
+export interface KeywordCoverageItem {
+  keyword: string;
+  priority: string;
+  status: "covered" | "synonym_only" | "missing_have_it" | "missing_gap" | string;
+  evidence?: string | null;
+  note?: string | null;
+}
+
+export interface MaterialReviewFinding {
+  area: string;
+  severity: "low" | "medium" | "high" | string;
+  finding: string;
+  recommendation: string;
+}
+
+export interface ApplicationQualityCheck {
+  verdict: "ready" | "needs_user_input" | "too_thin" | "risky" | string;
+  ats_parseability_notes: string[];
+  factuality_notes: string[];
+  unsupported_or_stretch_claims: string[];
+  missing_high_value_details: string[];
+  keyword_coverage: KeywordCoverageItem[];
+  reviewer_findings: MaterialReviewFinding[];
+}
+
 export interface ApplicationMaterial {
   id: string;
   user_id: string;
@@ -205,8 +266,11 @@ export interface ApplicationMaterial {
   language: ApplicationMaterialLanguage;
   style: ApplicationMaterialStyle;
   positioning_summary: string;
+  application_headline?: string | null;
   tailored_cv: string;
   cover_letter: string;
+  reviewer_notes?: MaterialReviewFinding[];
+  quality_check?: ApplicationQualityCheck | null;
   missing_info_questions: MissingInfoQuestion[];
   created_at: string;
   updated_at: string;
