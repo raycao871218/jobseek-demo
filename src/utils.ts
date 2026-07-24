@@ -2,7 +2,7 @@ import type { Decision } from "./types";
 
 export function formatSeconds(seconds: number) {
   const minutes = Math.round(seconds / 60);
-  return `${minutes} min`;
+  return `${minutes} 分钟`;
 }
 
 export function percentage(value: number) {
@@ -11,10 +11,10 @@ export function percentage(value: number) {
 
 export function decisionLabel(decision: Decision) {
   const labels: Record<Decision, string> = {
-    strong_pass: "Strong Pass",
-    pass: "Pass",
-    borderline: "Borderline",
-    no_pass: "No Pass"
+    strong_pass: "强烈推荐通过",
+    pass: "建议通过",
+    borderline: "需要进一步观察",
+    no_pass: "暂不建议通过"
   };
   return labels[decision];
 }

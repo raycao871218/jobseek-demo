@@ -3,10 +3,18 @@
 @tailwind utilities;
 
 :root {
-  color: #111827;
-  background: #f8fafc;
+  --gex-brand: #3678ff;
+  --gex-page: #f6f8fc;
+  --gex-card: #ffffff;
+  --gex-soft-blue: #eef6ff;
+  --gex-safe: #eef3f8;
+  --gex-ink: #102a4c;
+  --gex-muted: #7a8aa0;
+  color: #102a4c;
+  background: var(--gex-page);
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", "Microsoft YaHei", sans-serif;
 }
 
 * {
@@ -17,6 +25,159 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  overflow-x: hidden;
+  background: var(--gex-page);
+  color: var(--gex-ink);
+}
+
+#root {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.app-stage {
+  min-height: 100vh;
+}
+
+.device-preview {
+  min-height: 100vh;
+}
+
+.device-frame {
+  position: relative;
+  width: 100%;
+  max-width: 414px;
+  margin: 0 auto;
+}
+
+.device-screen {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--gex-page);
+}
+
+.device-scroll-area {
+  min-height: 100vh;
+}
+
+.device-speaker,
+.device-home-indicator {
+  display: none;
+}
+
+.device-camera {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, rgba(126, 183, 255, 0.95), #0c1628 68%);
+  box-shadow: 0 0 0 2px rgba(12, 22, 40, 0.24);
+}
+
+@media (min-width: 768px) {
+  .app-stage {
+    padding: 28px 20px;
+  }
+
+  .device-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - 56px);
+  }
+
+  .device-frame {
+    width: 430px;
+    height: min(880px, calc(100vh - 56px));
+    padding: 18px 12px 22px;
+    border-radius: 46px;
+    background:
+      linear-gradient(180deg, #202a3b 0%, #0f1729 100%);
+    box-shadow:
+      0 36px 100px rgba(14, 52, 106, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  .device-frame::before,
+  .device-frame::after {
+    content: "";
+    position: absolute;
+    right: -3px;
+    width: 4px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(78, 101, 138, 0.24));
+  }
+
+  .device-frame::before {
+    top: 132px;
+    height: 72px;
+  }
+
+  .device-frame::after {
+    top: 224px;
+    height: 56px;
+  }
+
+  .device-speaker {
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    width: 124px;
+    height: 24px;
+    transform: translateX(-50%);
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border-radius: 999px;
+    background: rgba(7, 13, 24, 0.92);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .device-speaker::before {
+    content: "";
+    width: 42px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .device-screen {
+    height: 100%;
+    min-height: 0;
+    border-radius: 36px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 12px 34px rgba(9, 18, 31, 0.28);
+  }
+
+  .device-scroll-area {
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .device-scroll-area::-webkit-scrollbar {
+    display: none;
+  }
+
+  .device-home-indicator {
+    position: absolute;
+    bottom: 9px;
+    left: 50%;
+    display: block;
+    width: 134px;
+    height: 5px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+  }
 }
 
 button,
@@ -31,5 +192,26 @@ textarea {
 
 .safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Keep the live preview aligned with the GEX brand even after Tailwind config hot reloads. */
+.bg-brand {
+  background-color: var(--gex-brand) !important;
+}
+
+.bg-brand:disabled {
+  background-color: #cbd5e1 !important;
+}
+
+.text-brand {
+  color: var(--gex-brand) !important;
+}
+
+.border-brand {
+  border-color: var(--gex-brand) !important;
+}
+
+.accent-brand {
+  accent-color: var(--gex-brand) !important;
 }
 
