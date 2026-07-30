@@ -4,13 +4,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#111827",
-        muted: "#64748b",
-        line: "#e2e8f0",
-        brand: "#0f766e"
+        ink: "#102a4c",
+        muted: "#7a8aa0",
+        line: "#e2e9f3",
+        brand: "#3678ff",
+        panel: "#f6f8fc",
+        safe: "#eef3f8",
+        cloud: "#eef6ff"
       },
       boxShadow: {
-        soft: "0 10px 30px rgba(15, 23, 42, 0.08)"
+        soft: "0 7px 17px rgba(37, 56, 89, 0.06)"
       }
     }
   },

@@ -9,6 +9,8 @@ import type {
   CreateInterviewResponse,
   CVResponse,
   CVsResponse,
+  JobDescriptionAnalysisResponse,
+  JobDescriptionProfileResponse,
   JobFitEvaluationResponse,
   JobFitEvaluationsResponse,
   RecruitmentJobResponse,
@@ -53,7 +55,7 @@ export function createInterview(payload: CreateInterviewPayload) {
 }
 
 export function listRecruitmentJobs() {
-  return request<RecruitmentJobsResponse>("/v1/recruitment-jobs?status=open");
+  return request<RecruitmentJobsResponse>("/v1/recruitment-jobs?status=open&limit=200");
 }
 
 export function createRecruitmentJob(payload: {
@@ -64,6 +66,27 @@ export function createRecruitmentJob(payload: {
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export function analyzeJobDescription(payload: {
+  job_description: string;
+  role_title?: string | null;
+  company_name?: string | null;
+  level?: string | null;
+  job_id?: string | null;
+  persist?: boolean;
+  force_refresh?: boolean;
+}) {
+  return request<JobDescriptionAnalysisResponse>("/v1/job-descriptions/analyze", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function getJobDescriptionProfile(jobId: string) {
+  return request<JobDescriptionProfileResponse>(
+    `/v1/job-descriptions/${encodeURIComponent(jobId)}/profile`
+  );
 }
 
 export function listUserCvs(userId: string) {

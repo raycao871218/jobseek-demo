@@ -64,7 +64,10 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
         loading: false
       });
     } catch (error) {
-      set({ loading: false, error: error instanceof Error ? error.message : "Failed to start" });
+      set({
+        loading: false,
+        error: error instanceof Error ? error.message : "暂时无法开始面试，请稍后重试。"
+      });
     }
   },
 
@@ -103,7 +106,10 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
         loading: false
       });
     } catch (error) {
-      set({ loading: false, error: error instanceof Error ? error.message : "Failed to submit" });
+      set({
+        loading: false,
+        error: error instanceof Error ? error.message : "回答提交失败，请重新提交。"
+      });
     }
   },
 

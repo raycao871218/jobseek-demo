@@ -3,10 +3,18 @@
 @tailwind utilities;
 
 :root {
-  color: #111827;
-  background: #f8fafc;
+  --gex-brand: #3678ff;
+  --gex-page: #f8fbff;
+  --gex-card: #ffffff;
+  --gex-soft-blue: #eef6ff;
+  --gex-safe: #f3f7fc;
+  --gex-ink: #102a4c;
+  --gex-muted: #6f829b;
+  color: #102a4c;
+  background: var(--gex-page);
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", "Microsoft YaHei", sans-serif;
 }
 
 * {
@@ -17,6 +25,143 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  overflow-x: hidden;
+  background: var(--gex-page);
+  color: var(--gex-ink);
+}
+
+#root {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.app-stage {
+  min-height: 100vh;
+}
+
+.app-canvas-preview {
+  min-height: 100vh;
+}
+
+.preview-language-control {
+  display: none;
+}
+
+.app-canvas {
+  position: relative;
+  width: 100%;
+  max-width: 414px;
+  height: 100dvh;
+  margin: 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--gex-card);
+}
+
+.device-scroll-area {
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.device-scroll-area::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .app-stage {
+    position: relative;
+    padding: 28px 20px;
+  }
+
+  .preview-language-control {
+    position: fixed;
+    left: clamp(24px, 7vw, 112px);
+    top: 28px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid rgba(173, 191, 216, 0.55);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    padding: 8px 9px 8px 12px;
+    box-shadow: 0 12px 32px rgba(40, 76, 126, 0.09);
+    backdrop-filter: blur(14px);
+  }
+
+  .preview-language-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--gex-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .preview-language-heading svg {
+    color: var(--gex-brand);
+  }
+
+  .preview-language-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(44px, 1fr));
+    gap: 3px;
+    border-radius: 11px;
+    background: #eef3f8;
+    padding: 3px;
+  }
+
+  .preview-language-options button {
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    padding: 0 10px;
+    color: #71819a;
+    font-size: 12px;
+    font-weight: 700;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .preview-language-options button.is-active {
+    background: #ffffff;
+    color: var(--gex-brand);
+    box-shadow: 0 3px 9px rgba(54, 120, 255, 0.12);
+  }
+
+  .app-canvas-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - 56px);
+  }
+
+  .app-canvas {
+    width: 390px;
+    height: min(844px, calc(100vh - 56px));
+    min-height: 0;
+    border: 1px solid rgba(173, 191, 216, 0.42);
+    border-radius: 28px;
+    background: var(--gex-card);
+    box-shadow:
+      0 28px 72px rgba(40, 76, 126, 0.12),
+      0 8px 24px rgba(40, 76, 126, 0.06);
+  }
+
+  .device-scroll-area {
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
 }
 
 button,
@@ -31,5 +176,26 @@ textarea {
 
 .safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Keep the live preview aligned with the GEX brand even after Tailwind config hot reloads. */
+.bg-brand {
+  background-color: var(--gex-brand) !important;
+}
+
+.bg-brand:disabled {
+  background-color: #cbd5e1 !important;
+}
+
+.text-brand {
+  color: var(--gex-brand) !important;
+}
+
+.border-brand {
+  border-color: var(--gex-brand) !important;
+}
+
+.accent-brand {
+  accent-color: var(--gex-brand) !important;
 }
 
