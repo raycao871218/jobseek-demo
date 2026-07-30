@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import DOMPurify from "dompurify";
 import {
   AlertTriangle,
   BrainCircuit,
@@ -6,19 +7,23 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   CirclePlay,
   Clipboard,
   Clock3,
+  FileUp,
   FileText,
   Gauge,
   GraduationCap,
   History,
   Languages,
+  MapPin,
+  Monitor,
   Plus,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Upload,
@@ -26,12 +31,14 @@ import {
   UsersRound
 } from "lucide-react";
 import {
+  analyzeJobDescription,
   createApplicationMaterial,
   createJobFitEvaluation,
   createRecruitmentJob,
   createUserCv,
   generateCandidateProfileFromCv,
   getCandidateProfile,
+  getJobDescriptionProfile,
   listApplicationMaterials,
   listJobFitEvaluations,
   listRecruitmentJobs,
@@ -49,11 +56,14 @@ import type {
   InterviewFocusArea,
   InterviewSession,
   InterviewStage,
+  JobDescriptionAnalysis,
   JobFitEvaluation,
   RecruitmentJob,
   RequirementCoverageItem,
   ScoreBreakdownItem
 } from "../types";
+import interviewHeroBackground from "../assets/interview-hero-background.png";
+import interviewFeatureIcons from "../assets/interview-feature-icons.png";
 
 const defaultResume = "";
 
@@ -93,7 +103,7 @@ const stageOptions: Array<{ value: InterviewStage; label: string; description: s
   { value: "boss", label: "终轮面试", description: "侧重职业目标、业务判断和长期匹配" }
 ];
 
-type PrepareStepId = "identity" | "cv" | "job" | "boost" | "interview";
+type PrepareStepId = "identity" | "cv" | "job" | "profile" | "boost" | "interview";
 
 const prepareSteps: Array<{
   id: PrepareStepId;
@@ -121,8 +131,14 @@ const prepareSteps: Array<{
     description: "选择本次面试使用的简历。"
   },
   {
-    id: "boost",
+    id: "profile",
     stepNumber: "04",
+    title: "完善个人资料",
+    description: "同步简历信息，并按需补充个人资料。"
+  },
+  {
+    id: "boost",
+    stepNumber: "05",
     title: "面试设置",
     description: "确认面试方式和练习时长。"
   }
@@ -167,6 +183,70 @@ const heroPreviewSteps = [
   { stepNumber: "03", title: "开始模拟", hint: "设置难度和时长后进入面试" }
 ] as const;
 
+const coreFunctionLabels: Record<string, string> = {
+  administration: "行政支持",
+  construction: "建筑与施工",
+  customer_service: "客户服务",
+  data_analytics: "数据分析",
+  education: "教育",
+  engineering: "工程",
+  finance_accounting: "财务与会计",
+  healthcare: "医疗健康",
+  hospitality: "酒店与服务",
+  human_resources: "人力资源",
+  marketing: "市场营销",
+  operations: "运营",
+  project_management: "项目管理",
+  retail: "零售",
+  sales: "销售",
+  software_engineering: "软件工程",
+  technology: "技术"
+};
+
+const coreFunctionLabelsEn: Record<string, string> = {
+  administration: "Administration",
+  construction: "Construction",
+  customer_service: "Customer service",
+  data_analytics: "Data analytics",
+  education: "Education",
+  engineering: "Engineering",
+  finance_accounting: "Finance and accounting",
+  healthcare: "Healthcare",
+  hospitality: "Hospitality",
+  human_resources: "Human resources",
+  marketing: "Marketing",
+  operations: "Operations",
+  project_management: "Project management",
+  retail: "Retail",
+  sales: "Sales",
+  software_engineering: "Software engineering",
+  technology: "Technology"
+};
+
+const seniorityLabels: Record<string, string> = {
+  entry: "入门岗位",
+  executive: "高管岗位",
+  graduate: "毕业生岗位",
+  intermediate: "中级岗位",
+  junior: "初级岗位",
+  lead: "负责人岗位",
+  manager: "管理岗位",
+  mid: "中级岗位",
+  senior: "高级岗位"
+};
+
+const seniorityLabelsEn: Record<string, string> = {
+  entry: "Entry level",
+  executive: "Executive",
+  graduate: "Graduate",
+  intermediate: "Intermediate",
+  junior: "Junior",
+  lead: "Lead",
+  manager: "Manager",
+  mid: "Mid-level",
+  senior: "Senior"
+};
+
 const glassCardClass =
   "rounded-[14px] border border-[#e2e9f3] bg-white shadow-soft";
 const surfaceCardClass =
@@ -185,8 +265,10 @@ const secondaryButtonClass =
   "rounded-[14px] border border-line bg-white/90 text-sm font-semibold text-ink transition active:scale-[0.98] hover:border-brand/30 hover:text-brand";
 const outlineActionClass =
   "rounded-lg border border-brand/30 bg-white text-sm font-semibold text-brand transition hover:border-brand hover:bg-cloud disabled:border-slate-300 disabled:text-slate-400";
+const jobDescriptionRichTextClass =
+  "mt-2 text-[12px] leading-5 text-[#526985] [&_b]:font-bold [&_em]:italic [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5";
 
-export function PrepareScreen() {
+export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
   const { start, restore, loading } = useInterviewStore();
   const [userId, setUserId] = useState(getOrCreateLocalUserId);
   const [wizardStarted, setWizardStarted] = useState(false);
@@ -210,6 +292,7 @@ export function PrepareScreen() {
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [generatingProfile, setGeneratingProfile] = useState(false);
+  const profileRequestRef = useRef("");
   const [completionDrafts, setCompletionDrafts] = useState<Record<string, string>>({});
   const [savingCompletion, setSavingCompletion] = useState(false);
   const [fitEvaluation, setFitEvaluation] = useState<JobFitEvaluation | null>(null);
@@ -237,7 +320,7 @@ export function PrepareScreen() {
   );
   const defaultJobDescription = useMemo(() => buildJobDescription(selectedJob), [selectedJob]);
   const jobDescription = jdDraft.trim() || defaultJobDescription;
-  const roleTitle = selectedJob?.title_en || selectedJob?.title || "";
+  const roleTitle = selectedJob ? getJobTitle(selectedJob, language) : "";
   const level = inferLevel(roleTitle);
   const trimmedUserId = userId.trim();
   const hasUserId = Boolean(trimmedUserId);
@@ -274,6 +357,14 @@ export function PrepareScreen() {
               locked: !hasSelectedJob || !hasJobDescription,
               complete: hasSelectedCv
             };
+          case "profile":
+            return {
+              ...step,
+              locked: !hasSelectedCv,
+              complete: Boolean(
+                profile && selectedCv && profile.source_cv_ids.includes(selectedCv.id)
+              )
+            };
           case "boost":
             return { ...step, locked: !canOpenBoost, complete: false };
           default:
@@ -284,7 +375,9 @@ export function PrepareScreen() {
       canOpenBoost,
       hasJobDescription,
       hasSelectedCv,
-      hasSelectedJob
+      hasSelectedJob,
+      profile,
+      selectedCv
     ]
   );
   const completedStepCount = stepCards.filter((step) => step.complete).length;
@@ -482,16 +575,27 @@ export function PrepareScreen() {
 
   async function generateProfileForCv(cvId: string) {
     if (!trimmedUserId) return;
+    const requestKey = `${trimmedUserId}:${cvId}`;
+    profileRequestRef.current = requestKey;
     setGeneratingProfile(true);
     setProfileError(null);
     try {
       const data = await generateCandidateProfileFromCv(trimmedUserId, cvId);
+      if (profileRequestRef.current !== requestKey) return;
       setProfile(data.profile);
       setGeneratingProfile(false);
     } catch (error) {
+      if (profileRequestRef.current !== requestKey) return;
       setGeneratingProfile(false);
       setProfileError(error instanceof Error ? error.message : "生成用户画像失败");
     }
+  }
+
+  function selectCv(cvId: string) {
+    if (!cvId || cvId === selectedCvId) return;
+    setSelectedCvId(cvId);
+    setCompletionDrafts({});
+    void generateProfileForCv(cvId);
   }
 
   async function generateProfile() {
@@ -609,8 +713,7 @@ export function PrepareScreen() {
       level,
       interview_stage: interviewStage,
       company_focus:
-        selectedJob.summary_en ||
-        selectedJob.summary_cn ||
+        getJobSummary(selectedJob, language) ||
         "Assess fit against the selected job description.",
       target_duration_minutes: duration,
       min_duration_minutes: 10,
@@ -658,6 +761,7 @@ export function PrepareScreen() {
       jdFilename={jdFilename}
       jobs={jobs}
       jobsError={jobsError}
+      language={language}
       loading={loading}
       materialLanguage={materialLanguage}
       materialStyle={materialStyle}
@@ -690,7 +794,7 @@ export function PrepareScreen() {
       onRestore={restore}
       onSaveCv={saveCv}
       onSelectApplicationMaterial={setApplicationMaterial}
-      onSelectCv={setSelectedCvId}
+      onSelectCv={selectCv}
       onSelectFitEvaluation={setFitEvaluation}
       onSelectInterviewStage={setInterviewStage}
       onSelectJob={setSelectedJobId}
@@ -736,6 +840,307 @@ function buildJobDescription(job: RecruitmentJob | undefined, includeTitle = tru
     .join("\n\n");
 }
 
+function getJobTitle(job: RecruitmentJob, language: "zh" | "en") {
+  return language === "en" ? job.title_en || job.title : job.title || job.title_en || "";
+}
+
+function getJobSummary(job: RecruitmentJob, language: "zh" | "en") {
+  return language === "en"
+    ? job.summary_en || job.summary_cn || ""
+    : job.summary_cn || job.summary_en || "";
+}
+
+function getJobResponsibilities(job: RecruitmentJob, language: "zh" | "en") {
+  return language === "en"
+    ? job.responsibilities_en || job.responsibilities_cn || ""
+    : job.responsibilities_cn || job.responsibilities_en || "";
+}
+
+function getJobRequirements(job: RecruitmentJob, language: "zh" | "en") {
+  return language === "en"
+    ? job.requirements_en || job.requirements_cn || ""
+    : job.requirements_cn || job.requirements_en || "";
+}
+
+function getJobSuitablePeople(job: RecruitmentJob, language: "zh" | "en") {
+  return language === "en"
+    ? job.suitable_people_en || job.suitable_people_cn || ""
+    : job.suitable_people_cn || job.suitable_people_en || "";
+}
+
+function sanitizeJobDescriptionHtml(value?: string | null) {
+  if (!value) return "";
+  const hasHtmlTags = /<\/?[a-z][^>]*>/i.test(value);
+  const source = hasHtmlTags
+    ? value
+    : value.replace(/\r?\n/g, "<br />");
+
+  return DOMPurify.sanitize(source, {
+    ALLOWED_TAGS: ["p", "br", "strong", "b", "em", "i", "ul", "ol", "li"],
+    ALLOWED_ATTR: []
+  });
+}
+
+type RecruitmentOptionValue =
+  | RecruitmentJob["city"]
+  | RecruitmentJob["industry"]
+  | RecruitmentJob["job_type"]
+  | RecruitmentJob["work_mode"];
+
+function getRecruitmentOptionLabel(
+  value: RecruitmentOptionValue,
+  language: "zh" | "en" = "zh"
+) {
+  if (!value) return "";
+  if (typeof value === "string") return value.trim();
+  return (
+    language === "en" ? value.en_name || value.name || "" : value.name || value.en_name || ""
+  ).trim();
+}
+
+function localizeJobType(
+  value: RecruitmentJob["job_type"] | string | null | undefined,
+  language: "zh" | "en" = "zh"
+) {
+  const label = getRecruitmentOptionLabel(value, language);
+  if (/full[\s_-]?time|全职/i.test(label)) return language === "en" ? "Full-time" : "全职";
+  if (/part[\s_-]?time|兼职/i.test(label)) return language === "en" ? "Part-time" : "兼职";
+  if (/intern|实习/i.test(label)) return language === "en" ? "Internship" : "实习";
+  if (/contract|合同/i.test(label)) return language === "en" ? "Contract" : "合同工";
+  if (/casual|临时/i.test(label)) return language === "en" ? "Casual" : "临时岗位";
+  if (/temporary|短期/i.test(label)) return language === "en" ? "Temporary" : "短期工";
+  if (/graduate|毕业/i.test(label)) return language === "en" ? "Graduate" : "毕业生岗位";
+  return label;
+}
+
+function localizeWorkMode(
+  value: RecruitmentJob["work_mode"],
+  language: "zh" | "en" = "zh"
+) {
+  const label = getRecruitmentOptionLabel(value, language);
+  if (/on[\s_-]?site|现场/i.test(label)) return language === "en" ? "On-site" : "现场办公";
+  if (/remote|远程/i.test(label)) return language === "en" ? "Remote" : "远程";
+  if (/hybrid|混合/i.test(label)) return language === "en" ? "Hybrid" : "混合办公";
+  if (/flexible|灵活/i.test(label)) return language === "en" ? "Flexible" : "灵活安排";
+  return label;
+}
+
+function localizeCountryCode(countryCode: string, language: "zh" | "en" = "zh") {
+  switch (countryCode.trim().toUpperCase()) {
+    case "NZ":
+      return language === "en" ? "New Zealand" : "新西兰";
+    case "AU":
+      return language === "en" ? "Australia" : "澳大利亚";
+    default:
+      return countryCode.trim().toUpperCase();
+  }
+}
+
+function getJobLocationLabel(job: RecruitmentJob) {
+  if (!job.city) return "";
+  const city =
+    typeof job.city === "string"
+      ? job.city.trim()
+      : (job.city.en_name || job.city.name || "").trim();
+  return city.split(city.includes("/") ? "/" : "·")[0]?.trim() || "";
+}
+
+function getJobCompanyName(job: RecruitmentJob, language: "zh" | "en" = "zh") {
+  return (
+    language === "en"
+      ? job.company?.en_name || job.company?.name || job.company_name || ""
+      : job.company?.name || job.company?.en_name || job.company_name || ""
+  ).trim();
+}
+
+function getJobIndustryLabel(job: RecruitmentJob, language: "zh" | "en" = "zh") {
+  return (
+    getRecruitmentOptionLabel(job.industry, language) ||
+    job.industry_name?.trim() ||
+    job.industry_id?.trim() ||
+    ""
+  );
+}
+
+function getJobBadgeLabels(job: RecruitmentJob, language: "zh" | "en" = "zh") {
+  const labels = (job.badges || [])
+    .map((badge) =>
+      (
+        language === "en"
+          ? badge.en_name || badge.name || ""
+          : badge.name || badge.en_name || ""
+      ).trim()
+    )
+    .filter(Boolean)
+    .map((label) =>
+      /international student|student[\s-]?friendly|留学生友好/i.test(label)
+        ? language === "en"
+          ? "International student friendly"
+          : "留学生友好"
+        : label
+    );
+
+  return Array.from(new Set(labels));
+}
+
+function isStudentFriendlyJob(job: RecruitmentJob) {
+  return getJobBadgeLabels(job).some((label) => label === "留学生友好");
+}
+
+function buildTextFilterOptions(values: string[]) {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean))).sort(
+    (left, right) => left.localeCompare(right, "zh-CN")
+  );
+}
+
+function JobFilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+  allLabel = "全部",
+  className = ""
+}: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+  allLabel?: string;
+  className?: string;
+}) {
+  return (
+    <label className={className}>
+      <span className="mb-1.5 block text-[11px] font-medium text-[#71819a]">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-11 w-full rounded-[11px] border border-[#dce5f1] bg-white px-3 text-[13px] font-medium text-ink outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/10"
+      >
+        <option value="">{allLabel}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type AiJobHighlight = {
+  label: string;
+  description: string;
+};
+
+type JobFilterValues = {
+  country: string;
+  city: string;
+  industry: string;
+  jobType: string;
+  workMode: string;
+};
+
+const emptyJobFilters: JobFilterValues = {
+  country: "",
+  city: "",
+  industry: "",
+  jobType: "",
+  workMode: ""
+};
+
+function normalizeAnalysisCode(value?: string | null) {
+  return (value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+function localizeCoreFunction(value?: string | null, language: "zh" | "en" = "zh") {
+  if (!value) return "";
+  const labels = language === "en" ? coreFunctionLabelsEn : coreFunctionLabels;
+  return labels[normalizeAnalysisCode(value)] || value.trim();
+}
+
+function localizeSeniority(value?: string | null, language: "zh" | "en" = "zh") {
+  if (!value) return "";
+  const labels = language === "en" ? seniorityLabelsEn : seniorityLabels;
+  return labels[normalizeAnalysisCode(value)] || value.trim();
+}
+
+function isHighPriorityRequirement(priority: string) {
+  return /required|must|essential|mandatory|high|核心|必需|必须/i.test(priority);
+}
+
+function buildAiJobHighlights(
+  analysis: JobDescriptionAnalysis,
+  language: "zh" | "en" = "zh"
+): AiJobHighlight[] {
+  const isEnglish = language === "en";
+  const highlights: AiJobHighlight[] = [];
+  const coreFunction = localizeCoreFunction(analysis.core_function, language);
+  const seniority = localizeSeniority(analysis.seniority || analysis.level, language);
+  const employmentType = localizeJobType(analysis.employment_type, language);
+  const positioning = [coreFunction, seniority, employmentType].filter(Boolean).join(" · ");
+
+  if (positioning) {
+    highlights.push({
+      label: isEnglish ? "Role profile" : "岗位定位",
+      description: positioning
+    });
+  }
+
+  const responsibilities = analysis.responsibilities
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 2);
+  if (responsibilities.length) {
+    highlights.push({
+      label: isEnglish ? "Core responsibilities" : "核心职责",
+      description: responsibilities.join(isEnglish ? "; " : "；")
+    });
+  }
+
+  const prioritizedRequirements = [
+    ...analysis.requirements.filter((item) => isHighPriorityRequirement(item.priority)),
+    ...analysis.requirements.filter((item) => !isHighPriorityRequirement(item.priority))
+  ];
+  const requirementNames = Array.from(
+    new Set(prioritizedRequirements.map((item) => item.name.trim()).filter(Boolean))
+  ).slice(0, 3);
+  if (requirementNames.length) {
+    highlights.push({
+      label: isEnglish ? "Key requirements" : "关键要求",
+      description: requirementNames.join(isEnglish ? ", " : "、")
+    });
+  }
+
+  if (!highlights.length && analysis.compound_terms.length) {
+    highlights.push({
+      label: isEnglish ? "Role keywords" : "岗位关键词",
+      description: analysis.compound_terms.slice(0, 4).join(isEnglish ? ", " : "、")
+    });
+  }
+
+  return highlights.slice(0, 3);
+}
+
+function buildAiInterviewFocusTags(analysis: JobDescriptionAnalysis) {
+  const unsuitableForPractice =
+    /work authori[sz]ation|visa|citizenship|location|country|employment type|city|title|summary|apply|工作许可|签证|公民身份|地点|城市/i;
+  const requirementTerms = [
+    ...analysis.requirements.filter((item) => isHighPriorityRequirement(item.priority)),
+    ...analysis.requirements
+  ]
+    .map((item) => item.name.trim())
+    .filter((name) => name && !unsuitableForPractice.test(name));
+  const candidates = [...requirementTerms, ...analysis.compound_terms.map((item) => item.trim())];
+  const uniqueTerms = candidates.filter(
+    (term, index) =>
+      term.length <= 36 &&
+      candidates.findIndex((candidate) => candidate.toLowerCase() === term.toLowerCase()) ===
+        index
+  );
+
+  return uniqueTerms.slice(0, 3);
+}
+
 type PrepareWizardProps = {
   activeStep: PrepareStepId;
   applicationError: string | null;
@@ -773,6 +1178,7 @@ type PrepareWizardProps = {
   jdFilename: string | null;
   jobs: RecruitmentJob[];
   jobsError: string | null;
+  language: "zh" | "en";
   loading: boolean;
   materialLanguage: ApplicationMaterialLanguage;
   materialStyle: ApplicationMaterialStyle;
@@ -851,6 +1257,7 @@ function PrepareWizard({
   interviewStage,
   jobs,
   jobsError,
+  language,
   loading,
   newJobDescription,
   newJobTitle,
@@ -860,7 +1267,6 @@ function PrepareWizard({
   onCvTitleChange,
   onDraftChange,
   onDurationChange,
-  onGenerateProfile,
   onJobDescriptionChange,
   onJobTitleChange,
   onOpenWizard,
@@ -886,25 +1292,37 @@ function PrepareWizard({
 }: PrepareWizardProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [showCustomJob, setShowCustomJob] = useState(false);
-  const [showGexJobs, setShowGexJobs] = useState(false);
   const [isJobDescriptionExpanded, setIsJobDescriptionExpanded] = useState(false);
   const [showResumeUpload, setShowResumeUpload] = useState(false);
   const [resumeInputMode, setResumeInputMode] = useState<"file" | "paste">("file");
   const [resumeUploadError, setResumeUploadError] = useState("");
   const [showMoreSettings, setShowMoreSettings] = useState(false);
+  const [showJobFilters, setShowJobFilters] = useState(false);
   const [jobSearch, setJobSearch] = useState("");
+  const [jobListFilter, setJobListFilter] = useState<"all" | "studentFriendly">("all");
+  const [jobFilters, setJobFilters] = useState<JobFilterValues>(emptyJobFilters);
   const [careerStageChoice, setCareerStageChoice] = useState<
     "graduate" | "transition" | "experienced"
   >("experienced");
   const [interviewLanguageChoice, setInterviewLanguageChoice] = useState<"en" | "zh">("en");
-  const [answerModeChoice, setAnswerModeChoice] = useState<"text" | "voice">("text");
+  const [answerModeChoice, setAnswerModeChoice] = useState<"text" | "voice">("voice");
   const [customJobFilename, setCustomJobFilename] = useState("");
   const [customJobFileError, setCustomJobFileError] = useState("");
   const [advanceAfterCustomJob, setAdvanceAfterCustomJob] = useState(false);
+  const [jobAnalysis, setJobAnalysis] = useState<JobDescriptionAnalysis | null>(null);
+  const [jobAnalysisStatus, setJobAnalysisStatus] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
+  const [jobAnalysisRefreshKey, setJobAnalysisRefreshKey] = useState(0);
+  const isEnglish = language === "en";
 
   useEffect(() => {
     document.querySelector<HTMLElement>(".device-scroll-area")?.scrollTo({ top: 0 });
-  }, [activeStep, showCustomJob, showGexJobs, showHistory, showResumeUpload]);
+  }, [activeStep, showCustomJob, showHistory, showResumeUpload]);
+
+  useEffect(() => {
+    setJobFilters(emptyJobFilters);
+  }, [language]);
 
   useEffect(() => {
     if (!advanceAfterCustomJob || !selectedJob) return;
@@ -912,6 +1330,60 @@ function PrepareWizard({
     setShowCustomJob(false);
     goToNextStep("identity");
   }, [advanceAfterCustomJob, goToNextStep, selectedJob]);
+
+  useEffect(() => {
+    if (activeStep !== "cv" || !selectedJob) {
+      setJobAnalysis(null);
+      setJobAnalysisStatus("idle");
+      return;
+    }
+
+    let cancelled = false;
+    const job = selectedJob;
+    const jobDescription = buildJobDescription(job);
+
+    async function loadJobAnalysis() {
+      setJobAnalysis(null);
+      setJobAnalysisStatus("loading");
+
+      try {
+        try {
+          const cached = await getJobDescriptionProfile(job.id);
+          if (!cancelled) {
+            setJobAnalysis(cached.profile.analysis);
+            setJobAnalysisStatus("ready");
+          }
+          return;
+        } catch {
+          // A missing saved profile is expected for jobs that have not been analyzed yet.
+        }
+
+        const result = await analyzeJobDescription({
+          job_description: jobDescription,
+          role_title: getJobTitle(job, "en"),
+          company_name: getJobCompanyName(job, "en") || null,
+          level: inferLevel(getJobTitle(job, "en")),
+          job_id: job.id,
+          persist: true,
+          force_refresh: false
+        });
+
+        if (!cancelled) {
+          setJobAnalysis(result.analysis);
+          setJobAnalysisStatus("ready");
+        }
+      } catch {
+        if (!cancelled) {
+          setJobAnalysisStatus("error");
+        }
+      }
+    }
+
+    void loadJobAnalysis();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStep, jobAnalysisRefreshKey, selectedJob]);
 
   async function handleCustomJobUpload(file: File | undefined) {
     if (!file) return;
@@ -924,6 +1396,10 @@ function PrepareWizard({
       const content = await file.text();
       if (!content.trim()) {
         setCustomJobFileError("文件内容为空，请选择其他文件。");
+        return;
+      }
+      if (content.length > 5000) {
+        setCustomJobFileError("岗位描述超过 5000 字，请精简内容后重新上传。");
         return;
       }
       setCustomJobFilename(file.name);
@@ -980,21 +1456,89 @@ function PrepareWizard({
   }
 
   const normalizedJobSearch = jobSearch.trim().toLowerCase();
-  const filteredGexJobs = normalizedJobSearch
-    ? jobs.filter((job) =>
-        [
-          job.title,
-          job.title_en,
-          job.country_code,
-          job.summary_cn,
-          job.summary_en,
-          job.responsibilities_cn,
-          job.responsibilities_en,
-          job.requirements_cn,
-          job.requirements_en
-        ].some((value) => value?.toLowerCase().includes(normalizedJobSearch))
-      )
-    : jobs;
+  const countryOptions = buildTextFilterOptions(jobs.map((job) => job.country_code));
+  const cityOptions = buildTextFilterOptions(
+    jobs
+      .filter((job) => !jobFilters.country || job.country_code === jobFilters.country)
+      .map(getJobLocationLabel)
+  );
+  const industryOptions = buildTextFilterOptions(
+    jobs.map((job) => getJobIndustryLabel(job, language))
+  );
+  const jobTypeOptions = buildTextFilterOptions(
+    jobs.map((job) => localizeJobType(job.job_type, language))
+  );
+  const workModeOptions = buildTextFilterOptions(
+    jobs.map((job) => localizeWorkMode(job.work_mode, language))
+  );
+  const activeJobFilterCount = Object.values(jobFilters).filter(Boolean).length;
+  const filteredGexJobs = jobs.filter((job) => {
+    if (jobListFilter === "studentFriendly" && !isStudentFriendlyJob(job)) return false;
+    if (jobFilters.country && job.country_code !== jobFilters.country) return false;
+    if (jobFilters.city && getJobLocationLabel(job) !== jobFilters.city) return false;
+    if (jobFilters.industry && getJobIndustryLabel(job, language) !== jobFilters.industry) {
+      return false;
+    }
+    if (
+      jobFilters.jobType &&
+      localizeJobType(job.job_type, language) !== jobFilters.jobType
+    ) {
+      return false;
+    }
+    if (
+      jobFilters.workMode &&
+      localizeWorkMode(job.work_mode, language) !== jobFilters.workMode
+    ) {
+      return false;
+    }
+    const matchesSearch =
+      !normalizedJobSearch ||
+      [
+        job.title,
+        job.title_en,
+        job.country_code,
+        getJobCompanyName(job, language),
+        getJobLocationLabel(job),
+        getJobIndustryLabel(job, language),
+        getJobBadgeLabels(job, language).join(" "),
+        (job.tags || [])
+          .map((tag) => getRecruitmentOptionLabel(tag, language))
+          .join(" "),
+        job.summary_cn,
+        job.summary_en,
+        job.responsibilities_cn,
+        job.responsibilities_en,
+        job.requirements_cn,
+        job.requirements_en
+      ].some((value) => value?.toLowerCase().includes(normalizedJobSearch));
+    return matchesSearch;
+  });
+  const selectedJobCompany = selectedJob
+    ? getJobCompanyName(selectedJob, language) || jobAnalysis?.company_name || ""
+    : "";
+  const selectedJobLocation = selectedJob ? getJobLocationLabel(selectedJob) : "";
+  const selectedJobType = selectedJob
+    ? localizeJobType(selectedJob.job_type, language) ||
+      localizeJobType(jobAnalysis?.employment_type, language)
+    : "";
+  const selectedJobWorkMode = selectedJob
+    ? localizeWorkMode(selectedJob.work_mode, language)
+    : "";
+  const selectedJobBadges = selectedJob ? getJobBadgeLabels(selectedJob, language) : [];
+  const aiJobHighlights = jobAnalysis ? buildAiJobHighlights(jobAnalysis, language) : [];
+  const aiInterviewFocusTags = jobAnalysis ? buildAiInterviewFocusTags(jobAnalysis) : [];
+  const selectedJobResponsibilitiesHtml = selectedJob
+    ? sanitizeJobDescriptionHtml(getJobResponsibilities(selectedJob, language))
+    : "";
+  const selectedJobRequirementsHtml = selectedJob
+    ? sanitizeJobDescriptionHtml(getJobRequirements(selectedJob, language))
+    : "";
+  const selectedJobAudienceHtml = selectedJob
+    ? sanitizeJobDescriptionHtml(getJobSuitablePeople(selectedJob, language))
+    : "";
+  const selectedJobSummaryHtml = selectedJob
+    ? sanitizeJobDescriptionHtml(getJobSummary(selectedJob, language))
+    : "";
 
   if (!wizardStarted && showHistory) {
     return (
@@ -1063,70 +1607,115 @@ function PrepareWizard({
 
   if (!wizardStarted) {
     return (
-      <section className="safe-bottom flex min-h-[100dvh] flex-col px-5 pb-5 pt-3 md:min-h-full">
+      <section className="safe-bottom flex min-h-[100dvh] flex-col bg-white px-5 pb-5 pt-3 md:min-h-full">
         <header className="relative flex h-11 shrink-0 items-center justify-center">
-          <h1 className="text-[17px] font-semibold text-ink">AI 模拟面试</h1>
+          <button
+            type="button"
+            onClick={() => window.history.back()}
+            aria-label={isEnglish ? "Back" : "返回"}
+            className="absolute left-[-8px] grid h-10 w-10 place-items-center text-[#0f172a] transition active:scale-95"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <h1 className="text-[17px] font-semibold text-ink">
+            {isEnglish ? "AI Mock Interview" : "AI 模拟面试"}
+          </h1>
           <button
             type="button"
             onClick={() => setShowHistory(true)}
-            aria-label="查看面试记录"
+            aria-label={isEnglish ? "View interview history" : "查看面试记录"}
             className="absolute right-[-8px] grid h-10 w-10 place-items-center text-[#0f172a] transition active:scale-95"
           >
             <History size={20} />
           </button>
         </header>
 
-        <main className="pt-6">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-[0_10px_24px_rgba(54,120,255,0.2)]">
-            <Sparkles size={25} strokeWidth={1.9} />
-          </div>
-          <h2 className="mt-6 text-center text-[22px] font-bold leading-8 tracking-[-0.025em] text-ink">
-            为目标岗位，提前练一次真实面试
-          </h2>
-          <p className="mt-3 text-center text-[13px] leading-6 text-muted">
-            AI 会结合岗位要求和你的简历进行提问，并根据你的回答继续追问。
-          </p>
+        <main className="pt-3">
+          <section
+            className="relative min-h-[282px] overflow-hidden rounded-[24px] bg-brand bg-cover bg-center px-5 py-6 text-white shadow-[0_18px_38px_rgba(54,120,255,0.24)]"
+            style={{ backgroundImage: `url(${interviewHeroBackground})` }}
+          >
+            <span className="absolute inset-0 bg-[#174fd2]/20" />
+            <span className="relative z-10 inline-flex rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold tracking-wide text-white">
+              {isEnglish ? "Before the interview" : "面试前，先过一遍"}
+            </span>
+            <h2 className="relative z-10 mt-5 max-w-[310px] text-[22px] font-bold leading-[1.4] tracking-[-0.025em]">
+              {isEnglish
+                ? "Practice for your role and resume before the real interview"
+                : "针对你的岗位和简历，提前把面试过一遍"}
+            </h2>
+            <p className="relative z-10 mt-3 max-w-[280px] text-[13px] leading-6 text-white/90">
+              {isEnglish
+                ? "Questions are based on your selected job description and resume. The AI follows up on your answers, then highlights what worked and what to improve."
+                : "结合你选的岗位 JD 和简历来出题，答完继续追问。最后指出你回答里的亮点和改进空间。"}
+            </p>
+          </section>
 
-          <div className="mt-7 space-y-5">
-            <BenefitItem
-              icon={<Target size={19} />}
-              title="围绕目标岗位提问"
-              description="问题根据真实岗位要求生成。"
-            />
-            <BenefitItem
-              icon={<Sparkles size={19} />}
-              title="根据回答继续追问"
-              description="让练习过程更接近真实面试。"
-            />
-            <BenefitItem
-              icon={<CirclePlay size={19} />}
-              title="获得逐题反馈"
-              description="查看回答亮点和具体改进建议。"
-            />
-          </div>
-
-          <div className="mt-7 rounded-[14px] border border-[#e2e9f3] bg-white px-4 py-3 shadow-soft">
-            <p className="text-xs font-semibold text-ink">开始前准备</p>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted">
-              <span>一个目标岗位</span>
-              <span className="h-1 w-1 rounded-full bg-[#b9c5d6]" />
-              <span>一份个人简历</span>
-              <span className="h-1 w-1 rounded-full bg-[#b9c5d6]" />
-              <span>约 10–20 分钟</span>
+          <section className="relative z-10 -mt-4 rounded-t-[24px] bg-white px-1 pt-2">
+            <div className="divide-y divide-[#e7edf6]">
+              <BenefitItem
+                icon={<IntroFeatureIcon position="left" />}
+                title={isEnglish ? "Questions tailored to you" : "结合岗位和简历出题"}
+                description={
+                  isEnglish
+                    ? "Practice with questions based on the role and your experience"
+                    : "围绕你申请的具体岗位和你的经历来提问"
+                }
+              />
+              <BenefitItem
+                icon={<IntroFeatureIcon position="center" />}
+                title={isEnglish ? "Follow-up questions" : "答完继续追问"}
+                description={
+                  isEnglish
+                    ? "The AI explores your answers in more depth, like a real interviewer"
+                    : "像真实面试官一样，根据你的回答深入提问"
+                }
+              />
+              <BenefitItem
+                icon={<IntroFeatureIcon position="right" />}
+                title={isEnglish ? "Feedback after practice" : "练完给反馈"}
+                description={
+                  isEnglish
+                    ? "See what you communicated well and what could be stronger"
+                    : "告诉你哪里说得好、哪里还能改"
+                }
+              />
             </div>
-          </div>
+
+            <div className="mt-2 rounded-[16px] border border-[#dce8f8] bg-[#f4f8ff] p-4">
+              <p className="text-sm font-semibold text-ink">
+                {isEnglish ? "Before you start" : "开始前，准备好这些"}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <span className="flex h-9 items-center justify-center gap-1.5 rounded-full border border-[#dbe7f7] bg-white px-3 text-[11px] font-medium text-[#4f6580]">
+                  <BriefcaseBusiness className="shrink-0 text-brand" size={14} />
+                  {isEnglish ? "Choose a target role" : "选一个目标岗位"}
+                </span>
+                <span className="flex h-9 items-center justify-center gap-1.5 rounded-full border border-[#dbe7f7] bg-white px-3 text-[11px] font-medium text-[#4f6580]">
+                  <FileText className="shrink-0 text-brand" size={14} />
+                  {isEnglish ? "Upload your resume" : "上传你的简历"}
+                </span>
+                <span className="flex h-9 items-center justify-center gap-1.5 rounded-full border border-[#dbe7f7] bg-white px-3 text-[11px] font-medium text-[#4f6580]">
+                  <Clock3 className="shrink-0 text-brand" size={14} />
+                  {isEnglish ? "About 10-20 minutes" : "大概 10-20 分钟"}
+                </span>
+              </div>
+            </div>
+          </section>
         </main>
 
-        <footer className="mt-auto pt-7">
+        <footer className="mt-auto pt-4">
           <button
             type="button"
             onClick={() => onOpenWizard("identity")}
             className={`${primaryButtonClass} h-12 w-full px-5`}
           >
-            开始模拟面试
+            {isEnglish ? "Start mock interview" : "开始模拟面试"}
           </button>
-          <p className="mt-3 text-center text-[11px] leading-5 text-muted">
-            建议在安静的环境中练习。AI 反馈仅供参考。
+          <p className="mt-3 text-center text-[11px] leading-5 text-[#6f829b]">
+            {isEnglish
+              ? "Find a quiet place and give it a focused try"
+              : "找个安静的地方，认真练一次"}
           </p>
         </footer>
       </section>
@@ -1135,20 +1724,47 @@ function PrepareWizard({
 
   if (activeStep === "identity" && showCustomJob) {
     return (
-      <section className="safe-bottom px-4 py-4">
+      <section className="safe-bottom flex min-h-full flex-col bg-white px-4 pb-24 pt-4">
         <FlowHeading
           current={1}
-          title="添加自定义岗位"
-          description="上传文件或粘贴岗位描述，信息越完整，生成的问题越有针对性。"
+          title={isEnglish ? "Add your own role" : "添加自己的岗位"}
+          description={
+            isEnglish
+              ? "Upload a JD or paste the job description. More detail helps tailor the questions."
+              : "上传 JD 或粘贴岗位描述，信息越完整，问题越贴合岗位。"
+          }
           onBack={() => setShowCustomJob(false)}
+          language={language}
         />
-        <div className={`${surfaceCardClass} mt-4 space-y-4`}>
-          <label className="grid cursor-pointer place-items-center rounded-[12px] border border-dashed border-brand/35 bg-cloud/70 px-4 py-6 text-center transition active:scale-[0.99]">
-            <span className="grid h-10 w-10 place-items-center rounded-[14px] bg-white text-brand shadow-soft">
-              <Upload size={19} />
+
+        <div className="mt-6 space-y-5">
+          <label className="flex cursor-pointer items-center gap-3 rounded-[16px] border border-dashed border-[#bcd3f5] bg-white p-4 shadow-[0_8px_22px_rgba(35,74,130,0.045)] transition active:scale-[0.99]">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] bg-white text-brand shadow-[0_8px_20px_rgba(54,120,255,0.12)]">
+              <Upload size={23} strokeWidth={2} />
             </span>
-            <span className="mt-3 text-sm font-semibold text-ink">上传岗位描述</span>
-            <span className="mt-1 text-xs leading-5 text-muted">支持 TXT、MD 格式</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-bold text-ink">
+                {customJobFilename
+                  ? isEnglish
+                    ? "Job file loaded"
+                    : "岗位文件已读取"
+                  : isEnglish
+                    ? "Upload job file"
+                    : "上传岗位文件"}
+              </span>
+              <span className="mt-1 block truncate text-xs text-[#71819a]">
+                {customJobFilename || (isEnglish ? "TXT and MD supported" : "支持 TXT、MD 格式")}
+              </span>
+            </span>
+            <span className="shrink-0 text-[13px] font-semibold text-brand">
+              {customJobFilename
+                ? isEnglish
+                  ? "Choose again"
+                  : "重新选择"
+                : isEnglish
+                  ? "Choose file"
+                  : "选择文件"}
+            </span>
             <input
               type="file"
               accept=".txt,.md,text/plain,text/markdown"
@@ -1159,40 +1775,76 @@ function PrepareWizard({
               }}
             />
           </label>
-          {customJobFilename ? (
-            <p className="text-xs font-medium text-brand">已读取：{customJobFilename}</p>
-          ) : null}
+
           {customJobFileError ? (
-            <p className="text-xs leading-5 text-red-600">{customJobFileError}</p>
+            <p className="-mt-2 text-xs leading-5 text-red-600">{customJobFileError}</p>
           ) : null}
-          <div className="flex items-center gap-3 text-xs text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-            或直接粘贴
+
+          <div className="flex items-center gap-4 text-[13px] text-[#71819a] before:h-px before:flex-1 before:bg-[#dce4ef] after:h-px after:flex-1 after:bg-[#dce4ef]">
+            {isEnglish ? "or paste it below" : "或者直接粘贴"}
           </div>
+
           <label className="block">
-            <span className="text-sm font-semibold text-ink">岗位名称</span>
+            <span className="text-[15px] font-bold text-ink">
+              {isEnglish ? "Role title" : "岗位名称"}
+            </span>
             <input
               value={newJobTitle}
               onChange={(event) => onJobTitleChange(event.target.value)}
-              placeholder="请输入岗位名称"
-              className={`${fieldClass} mt-2`}
+              maxLength={100}
+              placeholder={isEnglish ? "For example: Front Desk Agent" : "例如：酒店前台"}
+              className="mt-2.5 h-[52px] w-full rounded-[14px] border border-[#d5deea] bg-white px-4 text-[14px] text-ink outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:ring-4 focus:ring-brand/10"
             />
           </label>
+
           <label className="block">
-            <span className="text-sm font-semibold text-ink">岗位描述</span>
-            <textarea
-              value={newJobDescription}
-              onChange={(event) => onJobDescriptionChange(event.target.value)}
-              rows={11}
-              placeholder="粘贴完整的岗位职责和申请要求"
-              className={`${textAreaClass} mt-2 min-h-56`}
-            />
+            <span className="text-[15px] font-bold text-ink">
+              {isEnglish ? "Job description" : "岗位描述"}
+            </span>
+            <span className="relative mt-2.5 block">
+              <textarea
+                value={newJobDescription}
+                onChange={(event) => onJobDescriptionChange(event.target.value)}
+                maxLength={5000}
+                rows={6}
+                placeholder={
+                  isEnglish
+                    ? "Paste the responsibilities and application requirements"
+                    : "粘贴岗位职责和申请要求"
+                }
+                className="min-h-[150px] w-full resize-none rounded-[14px] border border-[#d5deea] bg-white px-4 pb-10 pt-4 text-[14px] leading-6 text-ink outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:ring-4 focus:ring-brand/10"
+              />
+              <span className="pointer-events-none absolute bottom-3 right-4 text-xs tabular-nums text-[#71819a]">
+                {newJobDescription.length} / 5000
+              </span>
+            </span>
           </label>
+
+          <div className="flex items-center gap-2.5 rounded-[13px] border border-[#e0e8f3] bg-white px-4 py-3 text-[12px] leading-5 text-[#5f7592]">
+            <Sparkles className="shrink-0 text-brand" size={17} />
+            {isEnglish
+              ? "No formatting needed. Paste the complete JD as it is."
+              : "不用整理格式，直接粘贴完整 JD 即可"}
+          </div>
+
           {createJobError ? (
-            <p className="text-sm text-red-600">暂时无法读取岗位信息，请检查内容后重试。</p>
+            <p className="text-sm text-red-600">
+              {isEnglish
+                ? "The role details could not be read. Check the content and try again."
+                : "暂时无法读取岗位信息，请检查内容后重试。"}
+            </p>
           ) : null}
+        </div>
+
+        <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
           <button
             type="button"
-            disabled={creatingJob || !newJobTitle.trim() || newJobDescription.trim().length < 20}
+            disabled={
+              creatingJob ||
+              !newJobTitle.trim() ||
+              newJobDescription.trim().length < 20 ||
+              newJobDescription.length > 5000
+            }
             onClick={() => {
               void onCreateJob().then((created) => {
                 if (created) setAdvanceAfterCustomJob(true);
@@ -1200,88 +1852,317 @@ function PrepareWizard({
             }}
             className={`${primaryButtonClass} h-12 w-full px-4`}
           >
-            {creatingJob ? "正在分析岗位要求..." : "使用这个岗位"}
+            {creatingJob
+              ? isEnglish
+                ? "Analysing role requirements..."
+                : "正在分析岗位要求..."
+              : isEnglish
+                ? "Use this role"
+                : "使用这个岗位"}
           </button>
         </div>
       </section>
     );
   }
 
-  if (activeStep === "identity" && showGexJobs) {
+  if (activeStep === "identity") {
     return (
-      <section className="safe-bottom px-4 py-4">
+      <section className="safe-bottom flex min-h-full flex-col px-4 pb-24 pt-4">
         <FlowHeading
           current={1}
-          title="选择岗位"
-          description="从 GEX Career 中选择目标岗位。"
-          onBack={() => setShowGexJobs(false)}
+          title={isEnglish ? "Choose a role" : "选择一个岗位"}
+          description={
+            isEnglish
+              ? "AI will prepare interview questions based on the role requirements."
+              : "AI 会根据岗位要求准备面试问题。"
+          }
+          onBack={onCloseWizard}
+          language={language}
         />
 
-        <label className="relative mt-4 block">
-          <span className="sr-only">搜索岗位</span>
+        <div className="relative mt-6">
           <Search
-            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted"
-            size={18}
+            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#71819a]"
+            size={20}
+            strokeWidth={2}
           />
+          <label htmlFor="gex-job-search" className="sr-only">
+            {isEnglish ? "Search roles" : "搜索岗位"}
+          </label>
           <input
+            id="gex-job-search"
             type="search"
             value={jobSearch}
             onChange={(event) => setJobSearch(event.target.value)}
-            placeholder="搜索岗位名称或关键词"
-            className="h-11 w-full rounded-full border border-line bg-white px-11 pr-4 text-[13px] text-ink shadow-soft outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:ring-4 focus:ring-brand/10"
+            placeholder={isEnglish ? "Search role titles or keywords" : "搜索岗位名称或关键词"}
+            className="h-14 w-full rounded-[17px] border border-[#d7e1ee] bg-white pl-12 pr-16 text-[14px] text-ink shadow-[0_8px_22px_rgba(35,74,130,0.06)] outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:ring-4 focus:ring-brand/10"
           />
-        </label>
+          <span className="pointer-events-none absolute right-[52px] top-1/2 h-7 w-px -translate-y-1/2 bg-[#e1e7f0]" />
+          <button
+            type="button"
+            aria-label={isEnglish ? "Filter roles" : "筛选岗位"}
+            aria-expanded={showJobFilters}
+            onClick={() => setShowJobFilters((visible) => !visible)}
+            className={`absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-[12px] transition ${
+              showJobFilters
+                ? "bg-[#eaf2ff] text-brand"
+                : "text-brand hover:bg-[#f2f6fc]"
+            }`}
+          >
+            <SlidersHorizontal size={21} strokeWidth={2} />
+            {activeJobFilterCount ? (
+              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
+                {activeJobFilterCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-3 grid grid-cols-2 gap-2 rounded-[14px] border border-[#e0e8f3] bg-white p-2 shadow-soft">
+          <button
+            type="button"
+            onClick={() => setJobListFilter("all")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              jobListFilter === "all"
+                ? "bg-[#eaf2ff] text-brand"
+                : "text-[#5f6f87] hover:bg-[#f5f7fa]"
+            }`}
+          >
+            <BriefcaseBusiness size={17} />
+            {isEnglish ? "All roles" : "全部岗位"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setJobListFilter("studentFriendly")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              jobListFilter === "studentFriendly"
+                ? "bg-[#eaf2ff] text-brand"
+                : "text-[#5f6f87] hover:bg-[#f5f7fa]"
+            }`}
+          >
+            <GraduationCap size={17} />
+            {isEnglish ? "Student friendly" : "留学生友好"}
+          </button>
+        </div>
+
+        {showJobFilters ? (
+          <div className="mt-3 rounded-[16px] border border-[#dce5f1] bg-[#f8fbff] p-3.5 shadow-soft">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[14px] font-bold text-ink">
+                  {isEnglish ? "Filter roles" : "筛选岗位"}
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[#71819a]">
+                  {isEnglish ? "Combine multiple filters" : "可以组合多个条件"}
+                </p>
+              </div>
+              {activeJobFilterCount ? (
+                <button
+                  type="button"
+                  onClick={() => setJobFilters(emptyJobFilters)}
+                  className="px-1 py-1 text-[12px] font-semibold text-brand"
+                >
+                  {isEnglish ? "Clear" : "清除筛选"}
+                </button>
+              ) : null}
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <JobFilterSelect
+                label={isEnglish ? "Country" : "国家"}
+                value={jobFilters.country}
+                options={countryOptions.map((countryCode) => ({
+                  value: countryCode,
+                  label: localizeCountryCode(countryCode, language)
+                }))}
+                allLabel={isEnglish ? "All" : "全部"}
+                onChange={(country) =>
+                  setJobFilters((current) => ({ ...current, country, city: "" }))
+                }
+              />
+              <JobFilterSelect
+                label={isEnglish ? "City" : "城市"}
+                value={jobFilters.city}
+                options={cityOptions.map((city) => ({ value: city, label: city }))}
+                allLabel={isEnglish ? "All" : "全部"}
+                onChange={(city) => setJobFilters((current) => ({ ...current, city }))}
+              />
+              <JobFilterSelect
+                label={isEnglish ? "Industry" : "行业"}
+                value={jobFilters.industry}
+                options={industryOptions.map((industry) => ({
+                  value: industry,
+                  label: industry
+                }))}
+                allLabel={isEnglish ? "All" : "全部"}
+                onChange={(industry) =>
+                  setJobFilters((current) => ({ ...current, industry }))
+                }
+                className="col-span-2"
+              />
+              <JobFilterSelect
+                label={isEnglish ? "Job type" : "工作类型"}
+                value={jobFilters.jobType}
+                options={jobTypeOptions.map((jobType) => ({
+                  value: jobType,
+                  label: jobType
+                }))}
+                allLabel={isEnglish ? "All" : "全部"}
+                onChange={(jobType) =>
+                  setJobFilters((current) => ({ ...current, jobType }))
+                }
+              />
+              <JobFilterSelect
+                label={isEnglish ? "Work mode" : "工作方式"}
+                value={jobFilters.workMode}
+                options={workModeOptions.map((workMode) => ({
+                  value: workMode,
+                  label: workMode
+                }))}
+                allLabel={isEnglish ? "All" : "全部"}
+                onChange={(workMode) =>
+                  setJobFilters((current) => ({ ...current, workMode }))
+                }
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setShowCustomJob(true)}
+          className="mt-4 flex w-full items-center gap-3 rounded-[16px] border border-[#cfe0fb] bg-white p-3.5 text-left shadow-[0_8px_22px_rgba(35,74,130,0.055)] transition active:scale-[0.99]"
+        >
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#eef6ff] text-brand">
+            <FileUp size={21} strokeWidth={2} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-bold text-ink">
+              {isEnglish ? "Add your own role" : "上传自己的岗位"}
+            </span>
+            <span className="mt-1 block text-xs text-[#71819a]">
+              {isEnglish ? "Upload a JD or paste the job description" : "上传 JD，或粘贴岗位描述"}
+            </span>
+          </span>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#eaf2ff] text-brand">
+            <Plus size={18} strokeWidth={2.2} />
+          </span>
+        </button>
+
+        <div className="mt-6 flex items-center justify-between">
+          <h2 className="text-[17px] font-bold text-ink">
+            {jobListFilter === "all"
+              ? isEnglish
+                ? "All roles"
+                : "全部岗位"
+              : isEnglish
+                ? "Student-friendly roles"
+                : "留学生友好岗位"}
+          </h2>
+          <span className="text-[13px] text-[#71819a]">
+            {isEnglish
+              ? `${filteredGexJobs.length} ${filteredGexJobs.length === 1 ? "role" : "roles"}`
+              : `${filteredGexJobs.length} 个岗位`}
+          </span>
+        </div>
+
+        <div className="mt-3 space-y-3">
           {filteredGexJobs.map((job) => {
             const selected = job.id === selectedJobId;
+            const companyName = getJobCompanyName(job, language);
+            const locationLabel = getJobLocationLabel(job);
+            const jobTypeLabel = localizeJobType(job.job_type, language);
+            const workModeLabel = localizeWorkMode(job.work_mode, language);
+            const badgeLabels = getJobBadgeLabels(job, language);
+            const jobSummary = getJobSummary(job, language);
             return (
               <button
                 key={job.id}
                 type="button"
                 onClick={() => onSelectJob(job.id)}
-                className={`w-full rounded-[14px] border p-4 text-left shadow-soft transition active:scale-[0.99] ${
+                aria-pressed={selected}
+                className={`w-full rounded-[18px] border p-4 text-left transition active:scale-[0.99] ${
                   selected
-                    ? "border-brand bg-cloud"
-                    : "border-[#e2e9f3] bg-white hover:border-brand/30"
+                    ? "border-brand bg-[#f8fbff] shadow-[0_12px_28px_rgba(54,120,255,0.11)]"
+                    : "border-[#dce4ef] bg-white shadow-[0_8px_22px_rgba(35,74,130,0.055)] hover:border-brand/35"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[15px] font-semibold leading-6 text-ink">
-                      {job.title_en || job.title}
+                    <p className="pr-1 text-[17px] font-bold leading-6 text-ink">
+                      {getJobTitle(job, language)}
                     </p>
-                    <p className="mt-1 text-xs text-muted">{job.country_code} · 招聘中</p>
+                    {companyName ? (
+                      <p className="mt-1 text-[13px] text-[#71819a]">{companyName}</p>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#60718a]">
+                      {locationLabel ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin size={14} strokeWidth={1.9} />
+                          {locationLabel}
+                        </span>
+                      ) : null}
+                      {jobTypeLabel ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <BriefcaseBusiness size={14} strokeWidth={1.9} />
+                          {jobTypeLabel}
+                        </span>
+                      ) : null}
+                      {workModeLabel ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Monitor size={14} strokeWidth={1.9} />
+                          {workModeLabel}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                   <span
-                    className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${
+                    className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border transition ${
                       selected
-                        ? "border-brand bg-brand text-white"
-                        : "border-line bg-white text-transparent"
+                        ? "border-brand bg-brand text-white shadow-[0_5px_12px_rgba(54,120,255,0.24)]"
+                        : "border-[#bdc9d9] bg-white text-transparent"
                     }`}
                   >
-                    <CheckCircle2 size={15} />
+                    <CheckCircle2 size={17} strokeWidth={2.5} />
                   </span>
                 </div>
-                {job.summary_cn || job.summary_en ? (
-                  <p className="mt-3 max-h-11 overflow-hidden text-xs leading-[1.35rem] text-[#66758c]">
-                    {job.summary_cn || job.summary_en}
+
+                {badgeLabels.length ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {badgeLabels.map((badge) => (
+                      <span
+                        key={badge}
+                        className="rounded-md bg-[#eef6ff] px-2 py-1 text-[11px] font-semibold text-brand"
+                      >
+                        {badge}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {jobSummary ? (
+                  <p className="mt-3 line-clamp-2 text-[13px] leading-[1.35rem] text-[#5f7088]">
+                    {jobSummary}
                   </p>
                 ) : null}
-                <p
-                  className={`mt-3 text-sm font-semibold ${selected ? "text-brand" : "text-[#50607a]"}`}
-                >
-                  {selected ? "已选择" : "选择这个岗位"}
-                </p>
               </button>
             );
           })}
+
           {filteredGexJobs.length === 0 ? (
-            <div className="rounded-[14px] border border-line bg-white px-5 py-8 text-center shadow-soft">
-              <Search className="mx-auto text-brand" size={24} strokeWidth={1.8} />
-              <p className="mt-3 text-sm font-semibold text-ink">没有找到匹配的岗位</p>
+            <div className="rounded-[18px] border border-[#dce4ef] bg-white px-5 py-8 text-center shadow-soft">
+              {jobListFilter === "studentFriendly" ? (
+                <GraduationCap className="mx-auto text-brand" size={24} strokeWidth={1.8} />
+              ) : (
+                <Search className="mx-auto text-brand" size={24} strokeWidth={1.8} />
+              )}
+              <p className="mt-3 text-sm font-semibold text-ink">
+                {isEnglish ? "No matching roles found" : "没有找到匹配的岗位"}
+              </p>
               <p className="mt-1 text-xs leading-5 text-muted">
-                尝试更换关键词，或返回添加自定义岗位。
+                {isEnglish
+                  ? "Try changing the filters or search terms, or add your own role."
+                  : "尝试调整筛选条件或搜索词，也可以添加自己的岗位。"}
               </p>
             </div>
           ) : null}
@@ -1289,18 +2170,23 @@ function PrepareWizard({
 
         {jobsError ? (
           <p className="mt-3 rounded-[14px] bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            岗位暂时无法加载，当前显示示例岗位。
+            {isEnglish
+              ? "The role list could not be refreshed. Available fallback roles are shown."
+              : "岗位列表暂时无法更新，当前显示可用的备用岗位。"}
           </p>
         ) : null}
 
-        <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-5 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
+        <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
           <button
             type="button"
-            disabled={!selectedJob}
+            disabled={
+              !selectedJob ||
+              !filteredGexJobs.some((job) => job.id === selectedJob.id)
+            }
             onClick={() => goToNextStep("identity")}
             className={`${primaryButtonClass} h-12 w-full px-5`}
           >
-            下一步
+            {isEnglish ? "Use this role" : "使用这个岗位"}
           </button>
         </div>
       </section>
@@ -1308,128 +2194,290 @@ function PrepareWizard({
   }
 
   return (
-    <section className="safe-bottom px-4 py-4">
-      {activeStep === "identity" ? (
-        <div>
-          <FlowHeading
-            current={1}
-            title="选择目标岗位"
-            description="请选择岗位来源，之后可以查看并确认岗位信息。"
-            onBack={onCloseWizard}
-          />
-
-          <div className="mt-6 space-y-4">
-            <button
-              type="button"
-              onClick={() => {
-                setShowCustomJob(false);
-                setShowGexJobs(true);
-              }}
-              className="flex w-full items-center gap-4 rounded-[14px] border border-[#e2e9f3] bg-white p-4 text-left shadow-soft transition hover:border-brand/25 active:scale-[0.99]"
-            >
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] bg-cloud text-brand">
-                <BriefcaseBusiness size={22} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold text-ink">选择 GEX 现有岗位</span>
-                <span className="mt-1 block text-xs leading-5 text-muted">
-                  从 GEX App 的岗位中选择，直接带入岗位信息。
-                </span>
-              </span>
-              <ChevronRight className="shrink-0 text-brand" size={20} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowGexJobs(false);
-                setShowCustomJob(true);
-              }}
-              className="flex w-full items-center gap-4 rounded-[14px] border border-[#e2e9f3] bg-white p-4 text-left shadow-soft transition hover:border-brand/25 active:scale-[0.99]"
-            >
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] bg-cloud text-brand">
-                <Upload size={22} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold text-ink">添加自定义岗位</span>
-                <span className="mt-1 block text-xs leading-5 text-muted">
-                  上传 TXT、MD 文件，或粘贴其他平台的岗位描述。
-                </span>
-              </span>
-              <ChevronRight className="shrink-0 text-brand" size={20} />
-            </button>
-          </div>
-
-          <p className="mt-5 text-center text-xs leading-5 text-muted">
-            岗位信息仅用于生成本次模拟面试问题。
-          </p>
-        </div>
-      ) : null}
-
+    <section className="safe-bottom flex min-h-full flex-col px-4 py-4">
       {activeStep === "cv" && selectedJob ? (
-        <div>
+        <div className="-mx-4 -my-4 flex min-h-full flex-1 flex-col bg-white px-4 pb-24 pt-4">
           <FlowHeading
             current={2}
-            title="确认目标岗位"
-            description="AI 将根据这份岗位描述生成面试问题。"
+            title={isEnglish ? "Confirm interview role" : "确认面试岗位"}
+            description={
+              isEnglish
+                ? "Review the role details, then choose your resume."
+                : "确认岗位信息，下一步选择你的简历。"
+            }
             onBack={() => goToStep("identity")}
+            language={language}
           />
-          <article className="mt-4 overflow-hidden rounded-[14px] border border-[#e2e9f3] bg-white shadow-soft">
-            <div className="p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-[#eef6ff] text-brand">
-                  <BriefcaseBusiness size={20} />
+
+          <article className="mt-6 overflow-hidden rounded-[18px] border border-[#dce4ef] bg-white shadow-[0_10px_28px_rgba(35,74,130,0.07)]">
+            <div className="p-4">
+              <div className="flex items-start gap-3">
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] bg-[#eef6ff] text-brand">
+                  <BriefcaseBusiness size={22} strokeWidth={1.9} />
                 </div>
-                <span className="rounded-full bg-[#eef9f4] px-2.5 py-1 text-xs font-medium text-[#16875f]">
-                  招聘中
-                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[17px] font-bold leading-6 text-ink">{roleTitle}</h2>
+                  {selectedJobCompany ? (
+                    <p className="mt-1 text-[13px] text-[#71819a]">{selectedJobCompany}</p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => goToStep("identity")}
+                  className="shrink-0 px-1 py-1 text-[13px] font-semibold text-brand"
+                >
+                  {isEnglish ? "Change" : "更换"}
+                </button>
               </div>
-              <h2 className="mt-4 text-lg font-semibold leading-7 text-ink">{roleTitle}</h2>
-              <p className="mt-1 text-sm text-muted">{selectedJob.country_code}</p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-[#5f7088]">
+                {selectedJobLocation ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin size={16} strokeWidth={1.9} />
+                    {selectedJobLocation}
+                  </span>
+                ) : null}
+                {selectedJobType ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <BriefcaseBusiness size={16} strokeWidth={1.9} />
+                    {selectedJobType}
+                  </span>
+                ) : null}
+                {selectedJobWorkMode ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Monitor size={16} strokeWidth={1.9} />
+                    {selectedJobWorkMode}
+                  </span>
+                ) : null}
+              </div>
+
+              {selectedJobBadges.length ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {selectedJobBadges.map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-full bg-[#eef6ff] px-3 py-1.5 text-xs font-semibold text-brand"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="mt-5 border-t border-[#e4eaf2] pt-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-[15px] font-bold text-ink">
+                    {isEnglish ? "Key role insights" : "AI 提取的岗位重点"}
+                  </h3>
+                  {jobAnalysisStatus === "error" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fff1f2] px-2.5 py-1 text-[11px] font-semibold text-[#d9485f]">
+                      <AlertTriangle size={13} />
+                      {isEnglish ? "Analysis failed" : "分析失败"}
+                    </span>
+                  ) : jobAnalysisStatus === "ready" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#eef6ff] px-2.5 py-1 text-[11px] font-semibold text-brand">
+                      <Sparkles size={13} />
+                      {isEnglish ? "AI analysed" : "AI 已分析"}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#eef6ff] px-2.5 py-1 text-[11px] font-semibold text-brand">
+                      <RefreshCw className="animate-spin" size={13} />
+                      {isEnglish ? "AI analysing" : "AI 分析中"}
+                    </span>
+                  )}
+                </div>
+
+                {jobAnalysisStatus === "error" ? (
+                  <div className="mt-3 rounded-[12px] border border-[#f5d8dd] bg-[#fff8f9] px-3.5 py-3">
+                    <p className="text-[12px] leading-5 text-[#8b5360]">
+                      {isEnglish
+                        ? "AI analysis is temporarily unavailable. You can still continue."
+                        : "暂时无法完成 AI 分析，不影响继续选择简历。"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setJobAnalysisRefreshKey((key) => key + 1)}
+                      className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand"
+                    >
+                      <RefreshCw size={13} />
+                      {isEnglish ? "Try again" : "重新分析"}
+                    </button>
+                  </div>
+                ) : jobAnalysisStatus === "ready" ? (
+                  aiJobHighlights.length ? (
+                    <ul className="mt-3 space-y-3">
+                      {aiJobHighlights.map((point) => (
+                        <li
+                          key={point.label}
+                          className="flex items-start gap-2.5 text-[13px] leading-5 text-[#53657e]"
+                        >
+                          <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eef6ff] text-brand">
+                            <Sparkles size={14} strokeWidth={2} />
+                          </span>
+                          <span>
+                            <strong className="font-semibold text-ink">{point.label}：</strong>
+                            {point.description}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-[12px] leading-5 text-[#71819a]">
+                      {isEnglish
+                        ? "No clear role insights were extracted."
+                        : "AI 暂未提取到明确的岗位重点。"}
+                    </p>
+                  )
+                ) : (
+                  <div
+                    className="mt-4 space-y-3"
+                    aria-label={isEnglish ? "Analysing role details" : "正在分析岗位信息"}
+                  >
+                    {[0, 1, 2].map((item) => (
+                      <div key={item} className="flex items-center gap-2.5">
+                        <span className="h-6 w-6 shrink-0 animate-pulse rounded-full bg-[#e7f0ff]" />
+                        <span
+                          className={`h-3 animate-pulse rounded-full bg-[#e7edf6] ${
+                            item === 1 ? "w-[74%]" : item === 2 ? "w-[62%]" : "w-[84%]"
+                          }`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {jobAnalysisStatus === "loading" ||
+              jobAnalysisStatus === "idle" ||
+              aiInterviewFocusTags.length ? (
+                <div className="mt-5 rounded-[14px] border border-[#dbe7f7] bg-[#f8fbff] p-3.5">
+                  <h3 className="text-[14px] font-bold text-ink">
+                    {isEnglish ? "Interview practice focus" : "模拟面试将重点练习"}
+                  </h3>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {jobAnalysisStatus === "ready"
+                      ? aiInterviewFocusTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-[#cfe0fb] bg-white px-3 py-1.5 text-xs font-semibold text-brand"
+                          >
+                            {tag}
+                          </span>
+                        ))
+                      : [74, 92, 66].map((width) => (
+                          <span
+                            key={width}
+                            className="h-7 animate-pulse rounded-full bg-[#e3ecfa]"
+                            style={{ width }}
+                          />
+                        ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <button
               type="button"
               aria-expanded={isJobDescriptionExpanded}
               onClick={() => setIsJobDescriptionExpanded((expanded) => !expanded)}
-              className="flex h-12 w-full items-center justify-between border-t border-[#e5ebf4] bg-[#f8faff] px-5 text-sm font-semibold text-ink outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/30"
+              className="flex h-[52px] w-full items-center justify-between border-t border-[#e5ebf4] bg-white px-4 text-[13px] font-medium text-[#53657e] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/30"
             >
-              岗位描述
+              {isJobDescriptionExpanded
+                ? isEnglish
+                  ? "Hide full job description"
+                  : "收起完整岗位描述"
+                : isEnglish
+                  ? "View full job description"
+                  : "查看完整岗位描述"}
               <ChevronDown
-                className={`text-brand transition-transform ${isJobDescriptionExpanded ? "rotate-180" : ""}`}
+                className={`text-[#71819a] transition-transform ${isJobDescriptionExpanded ? "rotate-180" : ""}`}
                 size={18}
               />
             </button>
             {isJobDescriptionExpanded ? (
-              <div className="border-t border-[#e5ebf4] bg-[#f8faff] px-5 pb-5 pt-4">
-                <div className="whitespace-pre-wrap text-sm leading-7 text-[#526985]">
-                  {buildJobDescription(selectedJob, false)}
-                </div>
+              <div className="divide-y divide-[#e5ebf4] border-t border-[#e5ebf4] bg-white px-4">
+                {selectedJobResponsibilitiesHtml ? (
+                  <section className="py-4">
+                    <h3 className="text-[13px] font-bold text-ink">
+                      {isEnglish ? "Responsibilities" : "岗位职责"}
+                    </h3>
+                    <div
+                      className={jobDescriptionRichTextClass}
+                      dangerouslySetInnerHTML={{ __html: selectedJobResponsibilitiesHtml }}
+                    />
+                  </section>
+                ) : null}
+
+                {selectedJobRequirementsHtml ? (
+                  <section className="py-4">
+                    <h3 className="text-[13px] font-bold text-ink">
+                      {isEnglish ? "Requirements" : "岗位要求"}
+                    </h3>
+                    <div
+                      className={jobDescriptionRichTextClass}
+                      dangerouslySetInnerHTML={{ __html: selectedJobRequirementsHtml }}
+                    />
+                  </section>
+                ) : null}
+
+                {selectedJobAudienceHtml ? (
+                  <section className="py-4">
+                    <h3 className="text-[13px] font-bold text-ink">
+                      {isEnglish ? "Who this role suits" : "适合人群"}
+                    </h3>
+                    <div
+                      className={jobDescriptionRichTextClass}
+                      dangerouslySetInnerHTML={{ __html: selectedJobAudienceHtml }}
+                    />
+                  </section>
+                ) : null}
+
+                {!selectedJobResponsibilitiesHtml &&
+                !selectedJobRequirementsHtml &&
+                !selectedJobAudienceHtml ? (
+                  <section className="py-4">
+                    <h3 className="text-[13px] font-bold text-ink">
+                      {isEnglish ? "Role overview" : "岗位概述"}
+                    </h3>
+                    {selectedJobSummaryHtml ? (
+                      <div
+                        className={jobDescriptionRichTextClass}
+                        dangerouslySetInnerHTML={{ __html: selectedJobSummaryHtml }}
+                      />
+                    ) : (
+                      <p className={jobDescriptionRichTextClass}>
+                        {isEnglish
+                          ? "No additional role details are available."
+                          : "当前岗位暂未提供更多描述。"}
+                      </p>
+                    )}
+                  </section>
+                ) : null}
               </div>
             ) : null}
           </article>
 
-          <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-5 grid gap-2 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
+          <p className="mt-4 flex items-center justify-center gap-2 text-center text-[11px] leading-5 text-[#71819a]">
+            <ShieldCheck size={16} strokeWidth={1.8} />
+            {isEnglish
+              ? "Role details are used only to generate this interview."
+              : "岗位信息仅用于生成本次面试问题"}
+          </p>
+
+          <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
             <button
               type="button"
               onClick={() => goToNextStep("cv")}
-              className={`${primaryButtonClass} h-12 px-5`}
+              className={`${primaryButtonClass} h-12 w-full px-5`}
             >
-              确认并继续
+              {isEnglish ? "Confirm and choose resume" : "确认并选择简历"}
             </button>
-            <button
-              type="button"
-              onClick={() => goToStep("identity")}
-              className="h-11 rounded-[12px] border border-[#e2e9f3] bg-white text-sm font-semibold text-brand transition active:scale-[0.98]"
-            >
-              更换岗位
-            </button>
-            </div>
+          </div>
         </div>
       ) : null}
 
       {activeStep === "job" ? (
-        <div>
+        <div className="flex min-h-full flex-1 flex-col">
           <FlowHeading
             current={3}
             title={showResumeUpload || !cvs.length ? "上传简历" : "选择本次面试使用的简历"}
@@ -1449,7 +2497,7 @@ function PrepareWizard({
           />
 
           {showResumeUpload || !cvs.length ? (
-            <div className="mt-4">
+            <div className="mt-4 flex flex-1 flex-col">
               <div className="grid grid-cols-2 rounded-[12px] bg-[#eaf0f8] p-1">
                 {[
                   { value: "file" as const, label: "选择文件", icon: <Upload size={17} /> },
@@ -1580,7 +2628,7 @@ function PrepareWizard({
                 ) : null}
               </div>
 
-              <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-5 grid gap-2 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
+              <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto grid gap-2 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
                 {cvs.length ? (
                   <button
                     type="button"
@@ -1604,7 +2652,7 @@ function PrepareWizard({
               </div>
             </div>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 flex flex-1 flex-col gap-3">
               {cvs.map((cv) => {
                 const selected = cv.id === selectedCvId;
                 return (
@@ -1630,30 +2678,19 @@ function PrepareWizard({
                 );
               })}
 
-              <MobileProfileCard
-                profile={profile}
-                selectedCv={selectedCv}
-                generating={generatingProfile}
-                error={profileError}
-                completionDrafts={completionDrafts}
-                onGenerate={onGenerateProfile}
-                onDraftChange={onDraftChange}
-                onSubmitCompletion={onProfileCompletionSubmit}
-                savingCompletion={savingCompletion}
-              />
+              <button
+                type="button"
+                onClick={() => {
+                  resetResumeUpload();
+                  setResumeInputMode("file");
+                  setShowResumeUpload(true);
+                }}
+                className={`${secondaryButtonClass} h-11 w-full px-4`}
+              >
+                {isEnglish ? "Upload a new resume" : "上传新简历"}
+              </button>
 
-              <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-5 grid gap-2 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetResumeUpload();
-                    setResumeInputMode("file");
-                    setShowResumeUpload(true);
-                  }}
-                  className={`${secondaryButtonClass} h-11 w-full px-4`}
-                >
-                  上传新简历
-                </button>
+              <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
                 <button
                   type="button"
                   disabled={!selectedCv}
@@ -1668,37 +2705,89 @@ function PrepareWizard({
         </div>
       ) : null}
 
-      {activeStep === "boost" ? (
-        <div>
+      {activeStep === "profile" ? (
+        <div className="flex min-h-full flex-1 flex-col">
           <FlowHeading
             current={4}
-            title="这次想怎么练？"
-            description="选择面试语言、回答方式和练习时长。"
+            title={isEnglish ? "Complete your profile" : "完善个人资料"}
+            description={
+              isEnglish
+                ? "Sync your resume and add any details that could improve the interview questions."
+                : "同步本次使用的简历，并按需补充有助于生成面试问题的信息。"
+            }
             onBack={() => goToStep("job")}
+            language={language}
           />
 
           <div className="mt-5">
-            <h2 className="text-sm font-semibold text-ink">当前求职状态</h2>
-            <p className="mt-1 text-xs leading-5 text-muted">选择最符合你当前情况的一项。</p>
-            <div className="mt-3 grid gap-2">
+            <MobileProfileCard
+              profile={profile}
+              selectedCv={selectedCv}
+              language={language}
+              generating={generatingProfile}
+              error={profileError}
+              completionDrafts={completionDrafts}
+              onDraftChange={onDraftChange}
+              onSubmitCompletion={onProfileCompletionSubmit}
+              savingCompletion={savingCompletion}
+            />
+          </div>
+
+          <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
+            <button
+              type="button"
+              onClick={() => goToNextStep("profile")}
+              className={`${primaryButtonClass} h-12 w-full px-5`}
+            >
+              {isEnglish ? "Continue to interview settings" : "继续设置面试"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeStep === "boost" ? (
+        <div className="flex min-h-full flex-1 flex-col">
+          <FlowHeading
+            current={5}
+            title={isEnglish ? "How would you like to practise?" : "这次想怎么练？"}
+            description={
+              isEnglish
+                ? "Set up this practice based on your current situation."
+                : "根据你的情况，设置本次练习。"
+            }
+            onBack={() => goToStep("profile")}
+            language={language}
+          />
+
+          <div className="mt-5">
+            <h2 className="text-[16px] font-semibold text-ink">
+              {isEnglish ? "Your career stage" : "你的求职阶段"}
+            </h2>
+            <div className="mt-3 grid grid-cols-3 gap-2">
               {[
                 {
                   value: "graduate" as const,
-                  label: "准备进入职场",
-                  description: "正在寻找第一份正式工作",
-                  icon: <GraduationCap size={19} />
+                  label: isEnglish ? "First job" : "第一份工作",
+                  description: isEnglish
+                    ? "You are preparing to enter the workforce"
+                    : "你正在准备进入职场",
+                  icon: <BriefcaseBusiness size={28} />
                 },
                 {
                   value: "transition" as const,
-                  label: "计划转换方向",
-                  description: "希望进入新的职业领域",
-                  icon: <RefreshCw size={19} />
+                  label: isEnglish ? "Career change" : "转换方向",
+                  description: isEnglish
+                    ? "You want to move into a new field"
+                    : "你希望进入新的职业领域",
+                  icon: <RefreshCw size={28} />
                 },
                 {
                   value: "experienced" as const,
-                  label: "寻找下一步机会",
-                  description: "已经积累了一定工作经验",
-                  icon: <BriefcaseBusiness size={19} />
+                  label: isEnglish ? "Next role" : "下一步机会",
+                  description: isEnglish
+                    ? "You already have relevant work experience"
+                    : "你已经有一定工作经验",
+                  icon: <Search size={28} />
                 }
               ].map((option) => {
                 const selected = careerStageChoice === option.value;
@@ -1708,90 +2797,93 @@ function PrepareWizard({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setCareerStageChoice(option.value)}
-                    className={`flex items-center gap-3 rounded-[12px] border p-3 text-left transition active:scale-[0.99] ${
+                    className={`relative flex h-[122px] min-w-0 flex-col items-center justify-center gap-3 rounded-[14px] border px-2 text-center transition active:scale-[0.98] ${
                       selected
-                        ? "border-brand bg-cloud"
-                        : "border-[#e2e9f3] bg-white"
+                        ? "border-brand bg-[#eef6ff] text-brand shadow-[0_8px_22px_rgba(54,120,255,0.1)]"
+                        : "border-[#dce5f1] bg-white text-[#70809a]"
                     }`}
                   >
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-[#eef6ff] text-brand">
+                    {selected ? (
+                      <CheckCircle2
+                        className="absolute right-2 top-2 fill-brand text-white"
+                        size={20}
+                      />
+                    ) : null}
+                    <span className={selected ? "text-brand" : "text-[#71809a]"}>
                       {option.icon}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-ink">{option.label}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{option.description}</span>
+                    <span className={`text-[13px] font-semibold leading-5 ${selected ? "text-[#244f9d]" : "text-[#66758c]"}`}>
+                      {option.label}
                     </span>
-                    <CheckCircle2
-                      className={selected ? "text-brand" : "text-slate-300"}
-                      size={20}
-                    />
                   </button>
                 );
               })}
             </div>
+            <p className="mt-3 flex items-center gap-2 text-[13px] leading-5 text-muted">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-brand" />
+              {careerStageChoice === "graduate"
+                ? isEnglish
+                  ? "You are preparing to enter the workforce"
+                  : "你正在准备进入职场"
+                : careerStageChoice === "transition"
+                  ? isEnglish
+                    ? "You want to move into a new field"
+                    : "你希望进入新的职业领域"
+                  : isEnglish
+                    ? "You already have relevant work experience"
+                    : "你已经有一定工作经验"}
+            </p>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div className="mt-5 space-y-3">
             <SettingChoiceCard
               icon={<Languages size={18} />}
-              label="面试语言"
+              label={isEnglish ? "Interview language" : "面试语言"}
               value={interviewLanguageChoice}
               options={[
-                { value: "en", label: "英文面试" },
-                { value: "zh", label: "中文面试" }
+                { value: "en", label: isEnglish ? "English" : "英文面试" },
+                { value: "zh", label: isEnglish ? "Chinese" : "中文面试" }
               ]}
               onChange={(value) => setInterviewLanguageChoice(value as "en" | "zh")}
             />
             <SettingChoiceCard
               icon={<FileText size={18} />}
-              label="回答方式"
+              label={isEnglish ? "Answer method" : "回答方式"}
               value={answerModeChoice}
               options={[
-                { value: "text", label: "文字回答" },
-                { value: "voice", label: "语音回答" }
+                { value: "voice", label: isEnglish ? "Voice" : "语音回答" },
+                { value: "text", label: isEnglish ? "Text" : "文字回答" }
               ]}
               onChange={(value) => setAnswerModeChoice(value as "text" | "voice")}
             />
-          </div>
-          <p className="mt-3 text-xs leading-5 text-muted">
-            选择结果会显示在开始前确认页。
-          </p>
-
-          <div className="mt-6">
-            <h2 className="text-sm font-semibold text-ink">面试时长</h2>
-            <div className="mt-3 grid gap-2">
-              {[
-                { minutes: 10, label: "快速练习" },
-                { minutes: 20, label: "标准面试" },
-                { minutes: 30, label: "深度面试" }
-              ].map((option) => {
-                const selected = duration === option.minutes;
-                return (
-                  <button
-                    key={option.minutes}
-                    type="button"
-                    onClick={() => onDurationChange(option.minutes)}
-                    className={`flex items-center justify-between rounded-[12px] border px-4 py-3 text-left ${
-                      selected
-                        ? "border-brand bg-cloud"
-                        : "border-[#e2e9f3] bg-white shadow-soft"
-                    }`}
-                  >
-                    <span>
-                      <span className="block text-sm font-semibold text-ink">{option.label}</span>
-                      <span className="mt-1 block text-xs text-muted">约 {option.minutes} 分钟</span>
-                    </span>
-                    <CheckCircle2 className={selected ? "text-brand" : "text-slate-300"} size={20} />
-                  </button>
-                );
-              })}
-            </div>
+            <SettingChoiceCard
+              icon={<Clock3 size={18} />}
+              label={isEnglish ? "Interview duration" : "面试时长"}
+              value={String(duration)}
+              options={[
+                {
+                  value: "10",
+                  label: isEnglish ? "10 min" : "10 分钟"
+                },
+                {
+                  value: "20",
+                  label: isEnglish ? "20 min" : "20 分钟",
+                  description: isEnglish ? "Recommended" : "推荐"
+                },
+                {
+                  value: "30",
+                  label: isEnglish ? "30 min" : "30 分钟"
+                }
+              ]}
+              columns={3}
+              onChange={(value) => onDurationChange(Number(value))}
+            />
           </div>
 
           <button
             type="button"
             onClick={() => setShowMoreSettings((current) => !current)}
-            className={`${secondaryButtonClass} mt-5 h-11 w-full px-4`}
+            className="mt-4 h-10 w-full text-[13px] font-semibold text-[#66758c]"
           >
             {showMoreSettings ? "收起面试设置" : "更多面试设置"}
           </button>
@@ -1831,14 +2923,7 @@ function PrepareWizard({
             </div>
           ) : null}
 
-          <div className="mt-4 rounded-[12px] border border-[#dbe8ff] bg-cloud px-4 py-4 text-[13px] leading-6 text-[#2956a6]">
-            AI 将根据岗位要求和你的简历进行提问。完成后，你可以查看逐题反馈和改进建议。
-          </div>
-          <p className="mt-3 text-center text-xs leading-5 text-muted">
-            AI 反馈仅作为面试练习参考，请根据个人真实经历调整回答。
-          </p>
-
-          <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-5 border-t border-[#e5ebf4] bg-[#f6f8fc] px-4 pt-3">
+          <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
             <button
               type="button"
               disabled={!canStartInterview || loading}
@@ -1886,41 +2971,52 @@ function FlowHeading({
   current,
   title,
   description,
-  onBack
+  onBack,
+  language = "zh"
 }: {
   current: number;
   title: string;
   description: string;
   onBack: () => void;
+  language?: "zh" | "en";
 }) {
+  const isEnglish = language === "en";
+
   return (
     <div>
-      <div className="relative flex h-10 items-center justify-center">
+      <div className="relative flex h-11 items-center justify-center">
         <button
           type="button"
           onClick={onBack}
-          aria-label="返回"
+          aria-label={isEnglish ? "Back" : "返回"}
           className="absolute left-[-8px] grid h-10 w-10 place-items-center text-[#0f172a]"
         >
           <ChevronLeft size={22} />
         </button>
-        <p className="text-[17px] font-semibold text-ink">AI 模拟面试</p>
+        <p className="text-[17px] font-semibold text-ink">
+          {isEnglish ? "AI Mock Interview" : "AI 模拟面试"}
+        </p>
       </div>
-      <div className="mt-3 rounded-[14px] border border-[#e2e9f3] bg-white px-4 py-3 shadow-soft">
-        <div className="flex items-center gap-3">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e6edf7]" aria-hidden="true">
-            <div
-              className="h-full rounded-full bg-brand transition-[width] duration-300"
-              style={{ width: `${(current / prepareSteps.length) * 100}%` }}
-            />
-          </div>
-          <span className="shrink-0 text-[13px] font-semibold text-[#50607a]">
-            {current}/{prepareSteps.length}
+      <div className="mt-6">
+        <div className="flex items-center justify-between text-[13px] font-medium text-[#50607a]">
+          <span>
+            {isEnglish
+              ? `Step ${current} of ${prepareSteps.length}`
+              : `第 ${current} 步，共 ${prepareSteps.length} 步`}
           </span>
+          <span>{Math.round((current / prepareSteps.length) * 100)}%</span>
+        </div>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#e4ebf5]" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-brand transition-[width] duration-300"
+            style={{ width: `${(current / prepareSteps.length) * 100}%` }}
+          />
         </div>
       </div>
-      <h2 className="mt-5 text-[22px] font-bold leading-8 tracking-[-0.025em] text-ink">{title}</h2>
-      <p className="mt-2 text-[13px] leading-6 text-muted">{description}</p>
+      <h2 className="mt-8 text-[26px] font-bold leading-[1.3] tracking-[-0.03em] text-ink">
+        {title}
+      </h2>
+      <p className="mt-3 text-[14px] leading-6 text-muted">{description}</p>
     </div>
   );
 }
@@ -1935,39 +3031,60 @@ function BenefitItem({
   description: string;
 }) {
   return (
-    <div className="flex items-start gap-3">
-      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-[13px] bg-cloud text-brand">
+    <div className="flex min-h-[76px] items-center gap-3 px-2 py-3">
+      <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-[#f4f7fd] text-brand">
         {icon}
       </span>
-      <span>
+      <span className="min-w-0 flex-1">
         <span className="block text-[14px] font-semibold text-ink">{title}</span>
-        <span className="mt-0.5 block text-[12px] leading-5 text-muted">{description}</span>
+        <span className="mt-1 block text-[12px] leading-5 text-[#6a7f99]">{description}</span>
       </span>
     </div>
+  );
+}
+
+function IntroFeatureIcon({ position }: { position: "left" | "center" | "right" }) {
+  const positions = {
+    left: "0% 50%",
+    center: "50% 50%",
+    right: "100% 50%"
+  };
+
+  return (
+    <span
+      aria-hidden="true"
+      className="block h-full w-full bg-no-repeat"
+      style={{
+        backgroundImage: `url(${interviewFeatureIcons})`,
+        backgroundPosition: positions[position],
+        backgroundSize: "300% 100%"
+      }}
+    />
   );
 }
 
 function MobileProfileCard({
   profile,
   selectedCv,
+  language,
   generating,
   error,
   completionDrafts,
-  onGenerate,
   onDraftChange,
   onSubmitCompletion,
   savingCompletion
 }: {
   profile: CandidateProfile | null;
   selectedCv: CandidateCV | null;
+  language: "zh" | "en";
   generating: boolean;
   error: string | null;
   completionDrafts: Record<string, string>;
-  onGenerate: () => void;
   onDraftChange: (questionId: string, value: string) => void;
   onSubmitCompletion: () => void;
   savingCompletion: boolean;
 }) {
+  const [questionsExpanded, setQuestionsExpanded] = useState(false);
   const usesSelectedCv = Boolean(
     profile && selectedCv && profile.source_cv_ids.includes(selectedCv.id)
   );
@@ -2022,35 +3139,35 @@ function MobileProfileCard({
         </div>
       </div>
 
-      <button
-        type="button"
-        disabled={!selectedCv || generating}
-        onClick={onGenerate}
-        className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-[12px] border border-brand/30 bg-white text-sm font-semibold text-brand transition active:scale-[0.98] disabled:border-slate-300 disabled:text-slate-400"
-      >
-        <Sparkles size={16} />
-        {generating
-          ? "正在读取这份简历..."
-          : currentProfile
-            ? "重新读取这份简历"
-            : "用这份简历更新个人资料"}
-      </button>
+      {generating ? (
+        <div
+          role="status"
+          className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-[12px] bg-cloud text-sm font-semibold text-brand"
+        >
+          <RefreshCw className="animate-spin" size={16} />
+          {language === "en"
+            ? "Syncing this resume..."
+            : "正在根据这份简历同步个人资料..."}
+        </div>
+      ) : null}
 
       {currentProfile ? (
         <div className="mt-4 rounded-[12px] bg-[#f6f8fc] p-3">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-ink">
-              {currentProfile.headline || "个人经历概览"}
+              {localizeProfileHeadline(currentProfile.headline, language)}
             </h3>
             {currentProfile.years_of_experience != null ? (
               <span className="rounded-full bg-white px-2 py-1 text-[11px] font-medium text-muted">
-                {currentProfile.years_of_experience} 年经验
+                {language === "en"
+                  ? `${currentProfile.years_of_experience} years of experience`
+                  : `${currentProfile.years_of_experience} 年经验`}
               </span>
             ) : null}
           </div>
-          {currentProfile.summary ? (
+          {getLocalizedProfileSummary(currentProfile, language) ? (
             <p className="mt-2 line-clamp-3 text-xs leading-5 text-[#66758c]">
-              {currentProfile.summary}
+              {getLocalizedProfileSummary(currentProfile, language)}
             </p>
           ) : null}
           {currentProfile.skills.length ? (
@@ -2070,38 +3187,69 @@ function MobileProfileCard({
 
       {pendingQuestions.length ? (
         <div className="mt-4 border-t border-[#e5ebf4] pt-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="text-amber-600" size={16} />
-              <h3 className="text-sm font-semibold text-ink">补充问题</h3>
-            </div>
-            <span className="text-xs font-medium text-muted">{pendingQuestions.length} 项</span>
-          </div>
-          <div className="mt-3 space-y-3">
-            {pendingQuestions.map((question) => (
-              <label key={question.id} className="block">
-                <span className="text-xs leading-5 text-[#50607a]">
-                  {localizeProfileQuestion(question.question)}
-                </span>
-                <textarea
-                  value={completionDrafts[question.id] || ""}
-                  onChange={(event) => onDraftChange(question.id, event.target.value)}
-                  rows={2}
-                  placeholder="填写你的实际情况"
-                  className="mt-2 w-full rounded-[12px] border border-[#e2e9f3] bg-[#fbfcfe] px-3 py-2 text-sm leading-5 text-ink outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:bg-white focus:ring-4 focus:ring-brand/10"
-                />
-              </label>
-            ))}
-          </div>
           <button
             type="button"
-            disabled={savingCompletion || !hasDraftAnswers}
-            onClick={onSubmitCompletion}
-            className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[12px] bg-brand text-sm font-semibold text-white transition active:scale-[0.98] disabled:bg-slate-300"
+            aria-expanded={questionsExpanded}
+            aria-controls="profile-completion-questions"
+            onClick={() => setQuestionsExpanded((expanded) => !expanded)}
+            className="flex w-full items-center justify-between gap-3 rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
           >
-            <Save size={16} />
-            {savingCompletion ? "正在保存..." : "保存补充信息"}
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="text-amber-600" size={16} />
+              <h3 className="text-sm font-semibold text-ink">
+                {language === "en" ? "Additional questions" : "补充问题"}
+              </h3>
+            </div>
+            <span className="flex items-center gap-2 text-xs font-medium text-muted">
+              {language === "en"
+                ? `${pendingQuestions.length} ${
+                    pendingQuestions.length === 1 ? "item" : "items"
+                  }`
+                : `${pendingQuestions.length} 项`}
+              <ChevronDown
+                size={17}
+                className={`transition-transform ${questionsExpanded ? "rotate-180" : ""}`}
+              />
+            </span>
           </button>
+
+          {questionsExpanded ? (
+            <div id="profile-completion-questions">
+              <div className="mt-3 space-y-3">
+                {pendingQuestions.map((question) => (
+                  <label key={question.id} className="block">
+                    <span className="text-xs leading-5 text-[#50607a]">
+                      {localizeProfileQuestion(question.question, language)}
+                    </span>
+                    <textarea
+                      value={completionDrafts[question.id] || ""}
+                      onChange={(event) => onDraftChange(question.id, event.target.value)}
+                      rows={2}
+                      placeholder={
+                        language === "en" ? "Add your actual situation" : "填写你的实际情况"
+                      }
+                      className="mt-2 w-full rounded-[12px] border border-[#e2e9f3] bg-[#fbfcfe] px-3 py-2 text-sm leading-5 text-ink outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:bg-white focus:ring-4 focus:ring-brand/10"
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={savingCompletion || !hasDraftAnswers}
+                onClick={onSubmitCompletion}
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[12px] bg-brand text-sm font-semibold text-white transition active:scale-[0.98] disabled:bg-slate-300"
+              >
+                <Save size={16} />
+                {savingCompletion
+                  ? language === "en"
+                    ? "Saving..."
+                    : "正在保存..."
+                  : language === "en"
+                    ? "Save additional information"
+                    : "保存补充信息"}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : currentProfile && completeness < 100 ? (
         <p className="mt-4 border-t border-[#e5ebf4] pt-3 text-xs leading-5 text-muted">
@@ -2119,16 +3267,105 @@ function MobileProfileCard({
   );
 }
 
-function localizeProfileQuestion(value: string) {
+function containsChineseText(value?: string | null) {
+  return Boolean(value && /[\u3400-\u9fff]/u.test(value));
+}
+
+function localizeProfileHeadline(
+  value: string | null | undefined,
+  language: "zh" | "en"
+) {
+  const headline = value?.trim();
+  if (language === "en") return headline || "Candidate profile";
+  if (!headline) return "个人经历概览";
+  if (containsChineseText(headline)) return headline;
+
+  const headlineLabels: Record<string, string> = {
+    "backend engineer": "后端工程师",
+    "frontend engineer": "前端工程师",
+    "full stack engineer": "全栈工程师",
+    "full-stack engineer": "全栈工程师",
+    "software engineer": "软件工程师",
+    "devops engineer": "DevOps 工程师",
+    "data analyst": "数据分析师",
+    "business analyst": "业务分析师",
+    "project manager": "项目经理",
+    "product manager": "产品经理",
+    "administrative assistant": "行政助理",
+    "customer service representative": "客户服务专员",
+    candidate: "个人经历概览"
+  };
+
+  return headlineLabels[headline.toLowerCase()] || "个人经历概览";
+}
+
+function getLocalizedProfileSummary(
+  profile: CandidateProfile,
+  language: "zh" | "en"
+) {
+  const summary = profile.summary?.trim() || "";
+  if (language === "en") return summary;
+  if (containsChineseText(summary)) return summary;
+
+  const skillNames = profile.skills
+    .map((skill) => skill.name.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const experienceText =
+    profile.years_of_experience != null
+      ? `已根据当前简历整理 ${profile.years_of_experience} 年相关经验`
+      : "已根据当前简历整理个人经历";
+
+  return skillNames.length
+    ? `${experienceText}，重点技能包括 ${skillNames.join("、")}。`
+    : `${experienceText}，可继续补充经历和求职方向。`;
+}
+
+function localizeProfileQuestion(value: string, language: "zh" | "en" = "zh") {
+  const normalizedValue = value.replace(/\s+/g, " ").trim();
+  if (language === "en") return normalizedValue;
+
   const questions: Record<string, string> = {
     "What roles are you targeting next, and which ones are lower priority?":
       "你接下来主要考虑哪些岗位？哪些岗位的优先级较低？",
     "What work modes and locations are acceptable for you?":
       "你可以接受哪些工作方式和工作地点？",
     "Which project best shows your ownership, and what measurable result did it produce?":
-      "哪个项目最能体现你的责任担当？它取得了哪些可量化的结果？"
+      "哪个项目最能体现你的责任担当？它取得了哪些可量化的结果？",
+    "Can you add your LinkedIn profile export or URL so we can cross-check dates, skills, and summary wording?":
+      "可以补充你的 LinkedIn 个人资料链接或导出文件吗？这有助于核对经历时间、技能和个人简介。",
+    "Do you have a previous cover letter or application you liked?":
+      "你是否有比较满意的求职信或过往申请材料？如有，请说明它的内容或特点。",
+    "Which past applications got interviews, rejections, or no response, and what feedback did you receive?":
+      "你过去投递的申请中，哪些获得了面试、被拒绝或没有回复？你收到过哪些反馈？",
+    "Do you have reference letters or manager quotes that describe how you work?":
+      "你是否有推荐信，或前任经理对你工作方式的评价？"
   };
-  return questions[value] || value;
+  if (questions[normalizedValue]) return questions[normalizedValue];
+
+  if (/linkedin/i.test(normalizedValue)) {
+    return "可以补充你的 LinkedIn 个人资料链接或导出文件吗？这有助于核对经历时间、技能和个人简介。";
+  }
+  if (/cover letter|previous application|application you liked/i.test(normalizedValue)) {
+    return "你是否有比较满意的求职信或过往申请材料？如有，请说明它的内容或特点。";
+  }
+  if (/work authori[sz]ation|visa|citizenship/i.test(normalizedValue)) {
+    return "请说明你目前的工作许可或签证情况，以及是否存在申请限制。";
+  }
+  if (/salary|compensation|pay range/i.test(normalizedValue)) {
+    return "你对薪资或整体待遇有什么期望？";
+  }
+  if (/notice period|start date|availability/i.test(normalizedValue)) {
+    return "你最早什么时候可以开始工作？是否需要提前通知当前雇主？";
+  }
+  if (/past applications|got interviews|rejections|no response|feedback did you receive/i.test(normalizedValue)) {
+    return "你过去投递的申请中，哪些获得了面试、被拒绝或没有回复？你收到过哪些反馈？";
+  }
+  if (/reference letters|manager quotes|describe how you work/i.test(normalizedValue)) {
+    return "你是否有推荐信，或前任经理对你工作方式的评价？";
+  }
+
+  return normalizedValue;
 }
 
 function SettingChoiceCard({
@@ -2136,21 +3373,25 @@ function SettingChoiceCard({
   label,
   value,
   options,
+  columns = 2,
   onChange
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
-  options: Array<{ value: string; label: string }>;
+  options: Array<{ value: string; label: string; description?: string }>;
+  columns?: 2 | 3;
   onChange: (value: string) => void;
 }) {
+  const hasDescriptions = options.some((option) => Boolean(option.description));
+
   return (
     <div className="rounded-[14px] border border-[#e2e9f3] bg-white p-4 shadow-soft">
       <div className="flex items-center gap-3 text-sm font-semibold text-ink">
         <span className="text-brand">{icon}</span>
         {label}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className={`mt-3 grid gap-2 ${columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
         {options.map((option) => {
           const selected = value === option.value;
           return (
@@ -2159,17 +3400,28 @@ function SettingChoiceCard({
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={`flex h-10 items-center justify-center gap-1.5 rounded-[12px] border text-sm font-semibold transition active:scale-[0.98] ${
+              className={`flex ${hasDescriptions ? "h-[64px] flex-col gap-1" : "h-10 gap-1.5"} items-center justify-center rounded-[12px] border text-sm font-semibold transition active:scale-[0.98] ${
                 selected
                   ? "border-brand bg-cloud text-brand"
                   : "border-[#e5ebf4] bg-[#f8faff] text-muted"
               }`}
             >
-              <CheckCircle2
-                className={selected ? "text-brand" : "text-slate-300"}
-                size={16}
-              />
-              {option.label}
+              <span className="flex items-center justify-center gap-1">
+                <CheckCircle2
+                  className={selected ? "text-brand" : "text-slate-300"}
+                  size={15}
+                />
+                {option.label}
+              </span>
+              {hasDescriptions ? (
+                option.description ? (
+                  <span className="rounded-full bg-[#dfeaff] px-2 py-0.5 text-[10px] font-semibold leading-4 text-brand">
+                    {option.description}
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="h-5" />
+                )
+              ) : null}
             </button>
           );
         })}
@@ -2767,7 +4019,7 @@ function LegacyPrepareWizard({
                         >
                           {jobs.map((job) => (
                             <option key={job.id} value={job.id}>
-                              {job.title_en || job.title}
+                              {getJobTitle(job, "zh")}
                             </option>
                           ))}
                         </select>
@@ -3250,7 +4502,9 @@ function ProfilePanel({
               <div className="mt-2 space-y-2">
                 {pendingQuestions.slice(0, 3).map((question) => (
                   <label key={question.id} className="block rounded-lg border border-line p-3">
-                    <span className="text-xs leading-5 text-slate-700">{question.question}</span>
+                    <span className="text-xs leading-5 text-slate-700">
+                      {localizeProfileQuestion(question.question)}
+                    </span>
                     <textarea
                       value={completionDrafts[question.id] || ""}
                       onChange={(event) => onDraftChange(question.id, event.target.value)}

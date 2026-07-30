@@ -34,10 +34,14 @@ export interface InterviewTiming {
 export interface RecruitmentJob {
   id: string;
   company_id: string;
+  company_name?: string | null;
   country_code: string;
   title: string;
   title_en?: string | null;
+  city_id?: string | null;
+  city_name?: string | null;
   industry_id?: string | null;
+  industry_name?: string | null;
   summary_cn?: string | null;
   summary_en?: string | null;
   responsibilities_cn?: string | null;
@@ -46,6 +50,64 @@ export interface RecruitmentJob {
   requirements_en?: string | null;
   suitable_people_cn?: string | null;
   suitable_people_en?: string | null;
+  company?: {
+    id?: string | number;
+    name?: string | null;
+    en_name?: string | null;
+  } | null;
+  industry?:
+    | {
+        id?: string | number;
+        code?: string | null;
+        name?: string | null;
+        en_name?: string | null;
+      }
+    | null;
+  city?:
+    | string
+    | {
+        id?: string | number;
+        name?: string | null;
+        en_name?: string | null;
+      }
+    | null;
+  job_type?:
+    | string
+    | {
+        id?: string | number;
+        code?: string | null;
+        name?: string | null;
+        en_name?: string | null;
+      }
+    | null;
+  job_type_id?: string | null;
+  job_type_name?: string | null;
+  work_mode?:
+    | string
+    | {
+        id?: string | number;
+        code?: string | null;
+        name?: string | null;
+        en_name?: string | null;
+      }
+    | null;
+  work_mode_id?: string | null;
+  work_mode_name?: string | null;
+  tags?: Array<{
+    id?: string | number;
+    code?: string | null;
+    name?: string | null;
+    en_name?: string | null;
+  }>;
+  badges?: Array<{
+    id?: string | number;
+    name?: string | null;
+    en_name?: string | null;
+    icon?: string | null;
+    icon_url?: string | null;
+  }>;
+  international_student_application_reference_cn?: string | null;
+  international_student_application_reference_en?: string | null;
   status: string;
 }
 
@@ -55,6 +117,50 @@ export interface RecruitmentJobsResponse {
 
 export interface RecruitmentJobResponse {
   job: RecruitmentJob;
+}
+
+export interface JobRequirement {
+  name: string;
+  category: string;
+  priority: string;
+  evidence: string;
+  source_section?: string | null;
+}
+
+export interface JobDescriptionAnalysis {
+  role_title: string;
+  company_name?: string | null;
+  level?: string | null;
+  core_function?: string | null;
+  seniority?: string | null;
+  employment_type?: string | null;
+  location?: string | null;
+  responsibilities: string[];
+  requirements: JobRequirement[];
+  compound_terms: string[];
+  excluded_terms: string[];
+  notes: string[];
+  raw_job_description: string;
+}
+
+export interface JobDescriptionProfile {
+  id: string;
+  job_id?: string | null;
+  role_title: string;
+  company_name?: string | null;
+  source_hash: string;
+  analysis: JobDescriptionAnalysis;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface JobDescriptionAnalysisResponse {
+  analysis: JobDescriptionAnalysis;
+  profile?: JobDescriptionProfile | null;
+}
+
+export interface JobDescriptionProfileResponse {
+  profile: JobDescriptionProfile;
 }
 
 export interface CandidateCV {

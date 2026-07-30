@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, Send, SkipForward, Sparkles } from "lucide-react";
 import { useInterviewStore } from "../store";
 
+const skippedAnswerValue = "__SKIPPED__";
+
 export function InterviewScreen() {
   const { blueprint, currentQuestion, turns, loading, answer, reset } = useInterviewStore();
   const [draft, setDraft] = useState("");
-  const [skipSelected, setSkipSelected] = useState(false);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
 
   const questionNumber = useMemo(() => {
@@ -13,10 +14,6 @@ export function InterviewScreen() {
     const askedCount = turns.filter((turn) => turn.role === "interviewer").length;
     return Math.max(1, Math.min(askedCount, blueprint.max_questions));
   }, [blueprint, turns]);
-
-  useEffect(() => {
-    setSkipSelected(false);
-  }, [currentQuestion?.id]);
 
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -81,6 +78,12 @@ export function InterviewScreen() {
                 </p>
               </div>
             </div>
+          ) : turn.content === skippedAnswerValue ? (
+            <div key={turn.id} className="flex justify-center">
+              <span className="rounded-full bg-[#eef3f8] px-3 py-1.5 text-xs font-medium text-[#71819a]">
+                已跳过此题
+              </span>
+            </div>
           ) : (
             <div key={turn.id} className="flex justify-end">
               <div className="max-w-[84%] rounded-[14px] rounded-br-[4px] bg-brand px-3.5 py-3 text-white shadow-[0_8px_18px_rgba(54,120,255,0.18)]">
@@ -112,7 +115,6 @@ export function InterviewScreen() {
           const value = draft.trim();
           if (!value) return;
           setDraft("");
-          setSkipSelected(false);
           void answer(value);
         }}
       >
@@ -120,34 +122,26 @@ export function InterviewScreen() {
           <button
             type="button"
             disabled={loading}
-            aria-pressed={skipSelected}
             onClick={() => {
               setDraft("");
-              setSkipSelected((selected) => !selected);
+              void answer(skippedAnswerValue);
             }}
-            className={`flex items-center gap-1.5 text-xs font-semibold transition ${
-              skipSelected ? "text-brand" : "text-muted"
-            }`}
+            className="flex items-center gap-1.5 text-xs font-semibold text-muted transition active:text-brand disabled:text-slate-300"
           >
             <SkipForward size={14} />
-            {skipSelected ? "已选择跳过" : "跳过此题"}
+            跳过此题
           </button>
           <span className="text-[11px] text-muted">{draft.trim().length} 字</span>
         </div>
 
         <div
-          className={`flex items-end gap-2 rounded-[18px] border bg-[#f6f8fc] p-2 transition focus-within:bg-white focus-within:ring-4 focus-within:ring-brand/10 ${
-            skipSelected ? "border-brand/40" : "border-[#e2e9f3] focus-within:border-brand"
-          }`}
+          className="flex items-end gap-2 rounded-[18px] border border-[#e2e9f3] bg-[#f6f8fc] p-2 transition focus-within:border-brand focus-within:bg-white focus-within:ring-4 focus-within:ring-brand/10"
         >
           <label className="min-w-0 flex-1">
             <span className="sr-only">回答当前问题</span>
           <textarea
             value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              if (skipSelected) setSkipSelected(false);
-            }}
+            onChange={(event) => setDraft(event.target.value)}
             disabled={loading}
             rows={2}
             placeholder="输入你的回答..."
@@ -156,7 +150,7 @@ export function InterviewScreen() {
           </label>
           <button
             type="submit"
-            disabled={loading || skipSelected || !draft.trim()}
+            disabled={loading || !draft.trim()}
             aria-label="提交回答"
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-white shadow-[0_8px_18px_rgba(54,120,255,0.22)] transition active:scale-95 disabled:bg-slate-300 disabled:shadow-none"
           >

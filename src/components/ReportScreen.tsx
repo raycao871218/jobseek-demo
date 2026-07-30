@@ -1,5 +1,21 @@
 import { useState } from "react";
-import { Award, CheckCircle2, ChevronDown, ChevronLeft, Flag, Info, Send, Sparkles, Target, X } from "lucide-react";
+import {
+  Award,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  Clock3,
+  FileX2,
+  Flag,
+  Info,
+  ListChecks,
+  Send,
+  Sparkles,
+  Star,
+  Target,
+  UsersRound,
+  X
+} from "lucide-react";
 import { submitReportFeedback } from "../api";
 import { useInterviewStore } from "../store";
 import type { AnswerEvaluation, Decision, InterviewTurn } from "../types";
@@ -24,6 +40,32 @@ export function ReportScreen() {
           <p className="mt-3 text-sm text-muted">面试反馈正在生成，请稍后查看。</p>
         </div>
       </section>
+    );
+  }
+
+  const askedQuestionCount = new Set(
+    turns
+      .filter((turn) => turn.role === "interviewer")
+      .map((turn) => turn.question_id || turn.id)
+  ).size;
+  const totalQuestionCount = Math.max(
+    askedQuestionCount,
+    finalReport.question_evaluations.length,
+    submittedAnswers.length
+  );
+  const validAnswerCount = submittedAnswers.filter(isValidInterviewAnswer).length;
+  const practiceIncomplete =
+    totalQuestionCount > 0 && validAnswerCount * 2 < totalQuestionCount;
+
+  if (practiceIncomplete) {
+    return (
+      <IncompletePracticeReport
+        roleTitle={blueprint?.role_title || "本次模拟面试"}
+        totalQuestionCount={totalQuestionCount}
+        validAnswerCount={validAnswerCount}
+        turns={turns}
+        onRestart={reset}
+      />
     );
   }
 
@@ -266,7 +308,7 @@ export function ReportScreen() {
                 >
                   <p className="text-xs font-semibold text-brand">第 {index + 1} 题回答</p>
                   <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#50607a]">
-                    {turn.content}
+                    {turn.content === "__SKIPPED__" ? "已跳过此题" : turn.content}
                   </p>
                 </article>
               ))}
@@ -286,6 +328,183 @@ export function ReportScreen() {
       {showScoreInfo ? <ScoreInfoSheet onClose={() => setShowScoreInfo(false)} /> : null}
     </section>
   );
+}
+
+function IncompletePracticeReport({
+  roleTitle,
+  totalQuestionCount,
+  validAnswerCount,
+  turns,
+  onRestart
+}: {
+  roleTitle: string;
+  totalQuestionCount: number;
+  validAnswerCount: number;
+  turns: InterviewTurn[];
+  onRestart: () => void;
+}) {
+  const [showQuestionHistory, setShowQuestionHistory] = useState(false);
+  const questions = turns.filter((turn) => turn.role === "interviewer");
+
+  return (
+    <section className="safe-bottom flex min-h-[100dvh] flex-col px-4 py-4">
+      <ReportHeader title="面试反馈" onBack={onRestart} />
+
+      <h2 className="mt-5 text-[18px] font-semibold text-ink">本次练习</h2>
+
+      <section className="mt-4 rounded-[22px] border border-[#dce8f8] bg-[#eef6ff] p-5 shadow-soft">
+        <div className="flex items-start gap-4">
+          <span className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full border-2 border-[#f4c77f] bg-[#fffaf2] text-[#c97916]">
+            <FileX2 size={34} strokeWidth={1.8} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-semibold text-[#647695]">{roleTitle}</p>
+            <span className="mt-3 inline-flex rounded-full bg-[#fff0d8] px-2.5 py-1 text-xs font-semibold text-[#c66c10]">
+              未完成
+            </span>
+            <h1 className="mt-3 text-[24px] font-bold leading-[1.3] tracking-[-0.03em] text-ink">
+              本次练习未完成
+            </h1>
+            <p className="mt-2 text-xs text-muted">
+              英文面试 · {totalQuestionCount} 道问题
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-[100px_1fr] gap-4 border-t border-[#cfdef2] pt-5">
+          <div className="border-r border-[#cfdef2] pr-4">
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#51627c]">
+              有效回答
+              <Info size={15} />
+            </div>
+            <p className="mt-3 text-[30px] font-bold leading-none text-brand">
+              {validAnswerCount}
+              <span className="ml-1 text-[17px] font-semibold text-[#5f6f89]">
+                / {totalQuestionCount}
+              </span>
+            </p>
+          </div>
+          <div className="text-[12px] leading-6 text-[#50607a]">
+            <p>多数问题未收到有效回答，暂时无法生成完整评分。</p>
+            <p className="mt-1">完成回答后，AI 才能分析你的表达和岗位匹配度。</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-6">
+        <h2 className="text-[18px] font-semibold text-ink">下次可以这样回答</h2>
+        <div className="mt-3 space-y-2.5">
+          <PracticeTip
+            icon={<Clock3 size={25} />}
+            title="每题至少回答 30–60 秒"
+            description="先说结论，再补充一个具体例子。"
+          />
+          <PracticeTip
+            icon={<Star size={25} />}
+            title="用 STAR 结构讲经历"
+            description="说明情境、任务、行动和结果。"
+          />
+          <PracticeTip
+            icon={<UsersRound size={25} />}
+            title="没有工作经验也没关系"
+            description="课程项目、社团或志愿经历都可以。"
+          />
+        </div>
+      </section>
+
+      <section className="mt-3 overflow-hidden rounded-[14px] border border-[#dce5f2] bg-white shadow-soft">
+        <button
+          type="button"
+          aria-expanded={showQuestionHistory}
+          onClick={() => setShowQuestionHistory((current) => !current)}
+          className="flex min-h-14 w-full items-center gap-3 px-4 text-left"
+        >
+          <ListChecks className="shrink-0 text-brand" size={22} />
+          <span className="flex-1 text-sm font-semibold text-ink">查看本次问题记录</span>
+          <ChevronDown
+            className={`text-slate-400 transition-transform ${
+              showQuestionHistory ? "rotate-180" : ""
+            }`}
+            size={18}
+          />
+        </button>
+        {showQuestionHistory ? (
+          <div className="space-y-3 border-t border-[#e5ebf4] bg-[#fbfcfe] px-4 py-4">
+            {questions.map((question, index) => {
+              const candidateAnswer = turns.find(
+                (turn) =>
+                  turn.role === "candidate" && turn.question_id === question.question_id
+              );
+              return (
+                <article
+                  key={question.id}
+                  className="border-b border-[#e5ebf4] pb-3 last:border-0 last:pb-0"
+                >
+                  <p className="text-xs font-semibold text-brand">第 {index + 1} 题</p>
+                  <p className="mt-1 text-[13px] leading-5 text-ink">{question.content}</p>
+                  <p className="mt-2 text-xs leading-5 text-muted">
+                    {candidateAnswer
+                      ? candidateAnswer.content === "__SKIPPED__"
+                        ? "已跳过此题"
+                        : candidateAnswer.content
+                      : "未回答"}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+      </section>
+
+      <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
+        <button
+          type="button"
+          onClick={onRestart}
+          className="h-12 w-full rounded-[14px] bg-brand px-5 text-sm font-semibold text-white shadow-[0_12px_26px_rgba(54,120,255,0.22)] active:scale-[0.98]"
+        >
+          重新开始练习
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function PracticeTip({
+  icon,
+  title,
+  description
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+}) {
+  return (
+    <article className="flex min-h-[82px] items-center gap-4 rounded-[14px] border border-[#dce5f2] bg-white px-4 py-3 shadow-soft">
+      <span className="grid h-11 w-11 shrink-0 place-items-center text-brand">{icon}</span>
+      <div className="min-w-0">
+        <h3 className="text-[14px] font-semibold text-ink">{title}</h3>
+        <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
+      </div>
+    </article>
+  );
+}
+
+function isValidInterviewAnswer(turn: InterviewTurn) {
+  const normalized = turn.content.trim();
+  if (!normalized || normalized === "__SKIPPED__") return false;
+  if (
+    /^(跳过|已跳过|不知道|不清楚|没有|无|不会|skip|skipped|i don't know|idk|n\/a|na)$/i.test(
+      normalized
+    )
+  ) {
+    return false;
+  }
+  if (/^[\d\s.,!?，。！？-]+$/.test(normalized)) return false;
+
+  const compact = normalized.replace(/\s+/g, "");
+  const chineseCharacterCount = (compact.match(/[\u3400-\u9fff]/g) || []).length;
+  const wordCount = normalized.split(/\s+/).filter(Boolean).length;
+  return chineseCharacterCount >= 8 || wordCount >= 5 || compact.length >= 20;
 }
 
 function ScoreInfoSheet({ onClose }: { onClose: () => void }) {
