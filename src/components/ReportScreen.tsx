@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Award,
   CheckCircle2,
@@ -16,9 +16,9 @@ import {
   UsersRound,
   X
 } from "lucide-react";
-import { submitReportFeedback } from "../api";
+import { listReportFeedback, submitReportFeedback } from "../api";
 import { useInterviewStore } from "../store";
-import type { AnswerEvaluation, Decision, InterviewTurn } from "../types";
+import type { AnswerEvaluation, Decision, InterviewTurn, ReportFeedback } from "../types";
 
 export function ReportScreen() {
   const { sessionId, finalReport, blueprint, turns, reset } = useInterviewStore();
@@ -28,8 +28,25 @@ export function ReportScreen() {
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [showAnswerHistory, setShowAnswerHistory] = useState(false);
   const [showScoreInfo, setShowScoreInfo] = useState(false);
+  const [feedbackHistory, setFeedbackHistory] = useState<ReportFeedback[]>([]);
+  const [feedbackHistoryError, setFeedbackHistoryError] = useState("");
   const submittedAnswers = turns.filter((turn) => turn.role === "candidate");
   const completedAt = turns[turns.length - 1]?.created_at;
+
+  async function refreshFeedbackHistory() {
+    if (!sessionId) return;
+    try {
+      const data = await listReportFeedback(sessionId);
+      setFeedbackHistory(data.feedback);
+      setFeedbackHistoryError("");
+    } catch (error) {
+      setFeedbackHistoryError(error instanceof Error ? error.message : "反馈记录加载失败");
+    }
+  }
+
+  useEffect(() => {
+    void refreshFeedbackHistory();
+  }, [sessionId]);
 
   if (!finalReport || !sessionId) {
     return (
@@ -284,7 +301,16 @@ export function ReportScreen() {
             size={18}
           />
         </button>
-        {showFeedbackForm ? <ReportFeedbackForm sessionId={sessionId} /> : null}
+        {showFeedbackForm ? (
+          <ReportFeedbackForm
+            sessionId={sessionId}
+            onSubmitted={() => void refreshFeedbackHistory()}
+          />
+        ) : null}
+        <ReportFeedbackHistory
+          feedback={feedbackHistory}
+          error={feedbackHistoryError}
+        />
       </section>
 
       {submittedAnswers.length ? (
@@ -811,7 +837,61 @@ function formatReportDate(value?: string) {
   });
 }
 
-function ReportFeedbackForm({ sessionId }: { sessionId: string }) {
+function ReportFeedbackHistory({
+  feedback,
+  error
+}: {
+  feedback: ReportFeedback[];
+  error: string;
+}) {
+  if (error) {
+    return (
+      <p className="mt-3 rounded-[12px] bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+        反馈记录暂时无法加载：{error}
+      </p>
+    );
+  }
+
+  if (!feedback.length) return null;
+
+  return (
+    <div className="mt-3 rounded-[14px] border border-[#e2e9f3] bg-white p-4 shadow-soft">
+      <h2 className="text-[15px] font-semibold text-ink">已提交反馈</h2>
+      <div className="mt-3 space-y-2">
+        {feedback.map((item) => (
+          <article key={item.id} className="rounded-[12px] bg-[#f8fbff] px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-ink">
+                {item.rating ? `${item.rating} / 5` : "未评分"}
+              </p>
+              <p className="text-[11px] text-muted">{formatReportDate(item.created_at)}</p>
+            </div>
+            {item.comment ? (
+              <p className="mt-1 text-xs leading-5 text-[#50607a]">{item.comment}</p>
+            ) : null}
+            {item.tags.length ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {item.tags.map((tag) => (
+                  <span key={tag} className="rounded-md bg-white px-2 py-1 text-[11px] text-muted">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ReportFeedbackForm({
+  sessionId,
+  onSubmitted
+}: {
+  sessionId: string;
+  onSubmitted: () => void;
+}) {
   const [rating, setRating] = useState(4);
   const [agreed, setAgreed] = useState<boolean | null>(null);
   const [comment, setComment] = useState("");
@@ -830,6 +910,7 @@ function ReportFeedbackForm({ sessionId }: { sessionId: string }) {
         comment,
         tags: agreed === false ? ["decision_disagreement"] : []
       });
+      onSubmitted();
     } catch {
       // Feedback should not block the user from reading the report.
     } finally {
