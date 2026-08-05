@@ -10,6 +10,7 @@ import {
   CirclePlay,
   Clipboard,
   Clock3,
+  Eye,
   FileUp,
   FileText,
   Gauge,
@@ -26,9 +27,11 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  Trash2,
   Upload,
   UserRound,
-  UsersRound
+  UsersRound,
+  X
 } from "lucide-react";
 import {
   analyzeJobDescription,
@@ -186,6 +189,7 @@ const heroPreviewSteps = [
 const coreFunctionLabels: Record<string, string> = {
   administration: "行政支持",
   construction: "建筑与施工",
+  customer_support: "客户服务",
   customer_service: "客户服务",
   data_analytics: "数据分析",
   education: "教育",
@@ -206,6 +210,7 @@ const coreFunctionLabels: Record<string, string> = {
 const coreFunctionLabelsEn: Record<string, string> = {
   administration: "Administration",
   construction: "Construction",
+  customer_support: "Customer support",
   customer_service: "Customer service",
   data_analytics: "Data analytics",
   education: "Education",
@@ -269,7 +274,7 @@ const jobDescriptionRichTextClass =
   "mt-2 text-[12px] leading-5 text-[#526985] [&_b]:font-bold [&_em]:italic [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5";
 
 export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
-  const { start, restore, loading } = useInterviewStore();
+  const { start, restore, loading, settingsReturnVersion } = useInterviewStore();
   const [userId, setUserId] = useState(getOrCreateLocalUserId);
   const [wizardStarted, setWizardStarted] = useState(false);
   const [activeStep, setActiveStep] = useState<PrepareStepId>("identity");
@@ -309,6 +314,12 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [interviewStage, setInterviewStage] = useState<InterviewStage>("general");
   const [duration, setDuration] = useState(20);
+
+  useEffect(() => {
+    if (!settingsReturnVersion) return;
+    setWizardStarted(true);
+    setActiveStep("boost");
+  }, [settingsReturnVersion]);
 
   const selectedJob = useMemo(
     () => jobs.find((job) => job.id === selectedJobId),
@@ -598,6 +609,14 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
     void generateProfileForCv(cvId);
   }
 
+  function removeCvFromCurrentList(cvId: string) {
+    const remainingCvs = cvs.filter((cv) => cv.id !== cvId);
+    setCvs(remainingCvs);
+    if (selectedCvId === cvId) {
+      setSelectedCvId(remainingCvs[0]?.id || "");
+    }
+  }
+
   async function generateProfile() {
     if (!selectedCv) return;
     await generateProfileForCv(selectedCv.id);
@@ -771,6 +790,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
       onCreateJob={createJobFromForm}
       onCvDraftChange={setCvDraft}
       onCvTitleChange={setCvTitle}
+      onDeleteCv={removeCvFromCurrentList}
       onDraftChange={(questionId, value) =>
         setCompletionDrafts((current) => ({ ...current, [questionId]: value }))
       }
@@ -903,6 +923,9 @@ function localizeJobType(
   language: "zh" | "en" = "zh"
 ) {
   const label = getRecruitmentOptionLabel(value, language);
+  if (/^unspecified$|^unknown$|^not[\s_-]?specified$/i.test(label)) {
+    return language === "en" ? "Not specified" : "未注明";
+  }
   if (/full[\s_-]?time|全职/i.test(label)) return language === "en" ? "Full-time" : "全职";
   if (/part[\s_-]?time|兼职/i.test(label)) return language === "en" ? "Part-time" : "兼职";
   if (/intern|实习/i.test(label)) return language === "en" ? "Internship" : "实习";
@@ -1060,8 +1083,74 @@ function localizeCoreFunction(value?: string | null, language: "zh" | "en" = "zh
 
 function localizeSeniority(value?: string | null, language: "zh" | "en" = "zh") {
   if (!value) return "";
+  if (/^unspecified$|^unknown$|^not[\s_-]?specified$/i.test(value.trim())) {
+    return language === "en" ? "Not specified" : "未注明";
+  }
   const labels = language === "en" ? seniorityLabelsEn : seniorityLabels;
   return labels[normalizeAnalysisCode(value)] || value.trim();
+}
+
+const jobAnalysisTextZh: Record<string, string> = {
+  "welcome guests and assist with check-in and check-out": "接待宾客并协助办理入住和退房",
+  "manage reservations, cancellations and booking changes": "管理预订、取消和订单变更",
+  "guest welcome and reception": "宾客接待",
+  "check-in and check-out assistance": "入住与退房协助",
+  "reservation management": "预订管理",
+  "customer service": "客户服务",
+  "customer support": "客户支持",
+  "communication skills": "沟通能力",
+  "problem solving": "问题处理能力",
+  "problem-solving": "问题处理能力",
+  "administrative capability": "行政执行能力",
+  "ms office suite": "Office 办公软件",
+  "teamwork": "团队协作",
+  "attention to detail": "细节关注",
+  "relationship building": "关系维护"
+};
+
+const jobAnalysisFallbackZh: Record<
+  string,
+  { responsibility: string; requirements: string[]; focus: string[] }
+> = {
+  customer_support: {
+    responsibility: "负责客户接待、咨询处理及日常服务支持",
+    requirements: ["沟通表达能力", "客户服务意识", "问题处理能力"],
+    focus: ["客户沟通", "服务意识", "问题处理"]
+  },
+  customer_service: {
+    responsibility: "负责客户接待、咨询处理及日常服务支持",
+    requirements: ["沟通表达能力", "客户服务意识", "问题处理能力"],
+    focus: ["客户沟通", "服务意识", "问题处理"]
+  },
+  hospitality: {
+    responsibility: "负责宾客接待、预订处理及现场服务协调",
+    requirements: ["宾客沟通能力", "服务意识", "现场协调能力"],
+    focus: ["宾客接待", "服务沟通", "现场应变"]
+  },
+  administration: {
+    responsibility: "负责日常行政支持、信息整理及工作协调",
+    requirements: ["行政执行能力", "沟通协调能力", "细节关注"],
+    focus: ["行政协调", "执行能力", "沟通表达"]
+  }
+};
+
+const defaultJobAnalysisFallbackZh = {
+  responsibility: "围绕岗位职责完成日常工作，并与相关人员保持有效协作",
+  requirements: ["岗位相关经验", "沟通协作能力", "执行与问题处理能力"],
+  focus: ["岗位理解", "经历表达", "能力匹配"]
+};
+
+function localizeJobAnalysisText(value: string, language: "zh" | "en" = "zh") {
+  const text = value.trim();
+  if (!text || language === "en" || containsChineseText(text)) return text;
+  return jobAnalysisTextZh[text.toLowerCase()] || "";
+}
+
+function getJobAnalysisFallback(analysis: JobDescriptionAnalysis) {
+  return (
+    jobAnalysisFallbackZh[normalizeAnalysisCode(analysis.core_function)] ||
+    defaultJobAnalysisFallbackZh
+  );
 }
 
 function isHighPriorityRequirement(priority: string) {
@@ -1087,9 +1176,12 @@ function buildAiJobHighlights(
   }
 
   const responsibilities = analysis.responsibilities
-    .map((item) => item.trim())
+    .map((item) => localizeJobAnalysisText(item, language))
     .filter(Boolean)
     .slice(0, 2);
+  if (!responsibilities.length && !isEnglish) {
+    responsibilities.push(getJobAnalysisFallback(analysis).responsibility);
+  }
   if (responsibilities.length) {
     highlights.push({
       label: isEnglish ? "Core responsibilities" : "核心职责",
@@ -1102,8 +1194,15 @@ function buildAiJobHighlights(
     ...analysis.requirements.filter((item) => !isHighPriorityRequirement(item.priority))
   ];
   const requirementNames = Array.from(
-    new Set(prioritizedRequirements.map((item) => item.name.trim()).filter(Boolean))
+    new Set(
+      prioritizedRequirements
+        .map((item) => localizeJobAnalysisText(item.name, language))
+        .filter(Boolean)
+    )
   ).slice(0, 3);
+  if (!requirementNames.length && !isEnglish) {
+    requirementNames.push(...getJobAnalysisFallback(analysis).requirements);
+  }
   if (requirementNames.length) {
     highlights.push({
       label: isEnglish ? "Key requirements" : "关键要求",
@@ -1121,7 +1220,10 @@ function buildAiJobHighlights(
   return highlights.slice(0, 3);
 }
 
-function buildAiInterviewFocusTags(analysis: JobDescriptionAnalysis) {
+function buildAiInterviewFocusTags(
+  analysis: JobDescriptionAnalysis,
+  language: "zh" | "en" = "zh"
+) {
   const unsuitableForPractice =
     /work authori[sz]ation|visa|citizenship|location|country|employment type|city|title|summary|apply|工作许可|签证|公民身份|地点|城市/i;
   const requirementTerms = [
@@ -1138,7 +1240,14 @@ function buildAiInterviewFocusTags(analysis: JobDescriptionAnalysis) {
         index
   );
 
-  return uniqueTerms.slice(0, 3);
+  if (language === "en") return uniqueTerms.slice(0, 3);
+
+  const localizedTerms = uniqueTerms
+    .map((term) => localizeJobAnalysisText(term, language))
+    .filter(Boolean);
+  return localizedTerms.length
+    ? localizedTerms.slice(0, 3)
+    : getJobAnalysisFallback(analysis).focus;
 }
 
 type PrepareWizardProps = {
@@ -1188,6 +1297,7 @@ type PrepareWizardProps = {
   onCreateJob: () => Promise<boolean>;
   onCvDraftChange: (value: string) => void;
   onCvTitleChange: (value: string) => void;
+  onDeleteCv: (cvId: string) => void;
   onDraftChange: (questionId: string, value: string) => void;
   onDurationChange: (value: number) => void;
   onGenerateApplicationMaterial: () => void;
@@ -1265,6 +1375,7 @@ function PrepareWizard({
   onCreateJob,
   onCvDraftChange,
   onCvTitleChange,
+  onDeleteCv,
   onDraftChange,
   onDurationChange,
   onJobDescriptionChange,
@@ -1294,8 +1405,14 @@ function PrepareWizard({
   const [showCustomJob, setShowCustomJob] = useState(false);
   const [isJobDescriptionExpanded, setIsJobDescriptionExpanded] = useState(false);
   const [showResumeUpload, setShowResumeUpload] = useState(false);
+  const [previewCv, setPreviewCv] = useState<CandidateCV | null>(null);
+  const [cvPendingDeletion, setCvPendingDeletion] = useState<CandidateCV | null>(null);
   const [resumeInputMode, setResumeInputMode] = useState<"file" | "paste">("file");
   const [resumeUploadError, setResumeUploadError] = useState("");
+  const [pendingResumeFile, setPendingResumeFile] = useState<{
+    name: string;
+    format: "PDF" | "Word";
+  } | null>(null);
   const [showMoreSettings, setShowMoreSettings] = useState(false);
   const [showJobFilters, setShowJobFilters] = useState(false);
   const [jobSearch, setJobSearch] = useState("");
@@ -1304,9 +1421,12 @@ function PrepareWizard({
   const [careerStageChoice, setCareerStageChoice] = useState<
     "graduate" | "transition" | "experienced"
   >("experienced");
-  const [interviewLanguageChoice, setInterviewLanguageChoice] = useState<"en" | "zh">("en");
   const [answerModeChoice, setAnswerModeChoice] = useState<"text" | "voice">("voice");
   const [customJobFilename, setCustomJobFilename] = useState("");
+  const [pendingCustomJobFile, setPendingCustomJobFile] = useState<{
+    name: string;
+    format: "PDF" | "Word";
+  } | null>(null);
   const [customJobFileError, setCustomJobFileError] = useState("");
   const [advanceAfterCustomJob, setAdvanceAfterCustomJob] = useState(false);
   const [jobAnalysis, setJobAnalysis] = useState<JobDescriptionAnalysis | null>(null);
@@ -1387,8 +1507,22 @@ function PrepareWizard({
 
   async function handleCustomJobUpload(file: File | undefined) {
     if (!file) return;
+
+    if (/\.pdf$/i.test(file.name) || /\.docx?$/i.test(file.name)) {
+      setCustomJobFilename(file.name);
+      setPendingCustomJobFile({
+        name: file.name,
+        format: /\.pdf$/i.test(file.name) ? "PDF" : "Word"
+      });
+      setCustomJobFileError("");
+      if (!newJobTitle.trim()) {
+        onJobTitleChange(file.name.replace(/\.[^.]+$/, ""));
+      }
+      return;
+    }
+
     if (!/\.(txt|md)$/i.test(file.name)) {
-      setCustomJobFileError("暂不支持该文件格式，请上传 TXT 或 MD 文件。");
+      setCustomJobFileError("暂不支持该文件格式，请上传 PDF、Word、TXT 或 MD 文件。");
       return;
     }
 
@@ -1403,6 +1537,7 @@ function PrepareWizard({
         return;
       }
       setCustomJobFilename(file.name);
+      setPendingCustomJobFile(null);
       setCustomJobFileError("");
       onJobDescriptionChange(content);
       if (!newJobTitle.trim()) {
@@ -1415,6 +1550,7 @@ function PrepareWizard({
 
   function resetResumeUpload() {
     onResetCvUpload();
+    setPendingResumeFile(null);
     setResumeUploadError("");
   }
 
@@ -1427,12 +1563,26 @@ function PrepareWizard({
   async function handleResumeFile(file: File | undefined) {
     if (!file) return;
     setResumeUploadError("");
+
+    const extension = file.name.split(".").pop()?.toLowerCase() || "";
+    if (["pdf", "doc", "docx"].includes(extension)) {
+      // TODO(backend): upload and parse PDF/DOC/DOCX, then return extracted text for createUserCv.
+      onResetCvUpload();
+      onCvTitleChange(file.name.replace(/\.[^.]+$/, "") || "已上传简历");
+      setPendingResumeFile({
+        name: file.name,
+        format: extension === "pdf" ? "PDF" : "Word"
+      });
+      return;
+    }
+
+    setPendingResumeFile(null);
     try {
       await onSubmitCvUpload(file);
     } catch (error) {
       setResumeUploadError(
         error instanceof Error && error.message === "unsupported-file-type"
-          ? "暂不支持该文件格式，请上传 TXT 或 Markdown 文件。"
+          ? "暂不支持该文件格式，请选择 PDF、Word、TXT 或 Markdown 文件。"
           : "暂时无法读取这份简历，请检查文件内容后重试。"
       );
     }
@@ -1441,6 +1591,10 @@ function PrepareWizard({
   async function saveAndUseResume() {
     if (!cvTitle.trim()) {
       setResumeUploadError("请填写简历名称。");
+      return;
+    }
+    if (pendingResumeFile) {
+      setResumeUploadError("PDF/Word 文件解析服务尚未接入，当前暂时无法保存使用。");
       return;
     }
     if (cvDraft.trim().length < 20) {
@@ -1526,7 +1680,9 @@ function PrepareWizard({
     : "";
   const selectedJobBadges = selectedJob ? getJobBadgeLabels(selectedJob, language) : [];
   const aiJobHighlights = jobAnalysis ? buildAiJobHighlights(jobAnalysis, language) : [];
-  const aiInterviewFocusTags = jobAnalysis ? buildAiInterviewFocusTags(jobAnalysis) : [];
+  const aiInterviewFocusTags = jobAnalysis
+    ? buildAiInterviewFocusTags(jobAnalysis, language)
+    : [];
   const selectedJobResponsibilitiesHtml = selectedJob
     ? sanitizeJobDescriptionHtml(getJobResponsibilities(selectedJob, language))
     : "";
@@ -1704,7 +1860,7 @@ function PrepareWizard({
           </section>
         </main>
 
-        <footer className="mt-auto pt-4">
+        <footer className="safe-bottom sticky bottom-0 z-20 -mx-5 mt-auto border-t border-[#e5ebf4] bg-white/95 px-5 pt-3 backdrop-blur">
           <button
             type="button"
             onClick={() => onOpenWizard("identity")}
@@ -1746,14 +1902,21 @@ function PrepareWizard({
               <span className="block text-[15px] font-bold text-ink">
                 {customJobFilename
                   ? isEnglish
-                    ? "Job file loaded"
-                    : "岗位文件已读取"
+                    ? pendingCustomJobFile
+                      ? "Job file selected"
+                      : "Job file loaded"
+                    : pendingCustomJobFile
+                      ? "岗位文件已选择"
+                      : "岗位文件已读取"
                   : isEnglish
                     ? "Upload job file"
                     : "上传岗位文件"}
               </span>
               <span className="mt-1 block truncate text-xs text-[#71819a]">
-                {customJobFilename || (isEnglish ? "TXT and MD supported" : "支持 TXT、MD 格式")}
+                {customJobFilename ||
+                  (isEnglish
+                    ? "PDF, Word, TXT and MD supported"
+                    : "支持 PDF、Word、TXT、MD 格式")}
               </span>
             </span>
             <span className="shrink-0 text-[13px] font-semibold text-brand">
@@ -1767,7 +1930,7 @@ function PrepareWizard({
             </span>
             <input
               type="file"
-              accept=".txt,.md,text/plain,text/markdown"
+              accept=".pdf,.doc,.docx,.txt,.md,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
               className="hidden"
               onChange={(event) => {
                 void handleCustomJobUpload(event.target.files?.[0]);
@@ -1778,6 +1941,13 @@ function PrepareWizard({
 
           {customJobFileError ? (
             <p className="-mt-2 text-xs leading-5 text-red-600">{customJobFileError}</p>
+          ) : pendingCustomJobFile ? (
+            <p className="-mt-2 flex items-start gap-2 rounded-[10px] bg-[#fff8ed] px-3 py-2.5 text-xs leading-5 text-[#9a641f]">
+              <AlertTriangle className="mt-0.5 shrink-0" size={15} />
+              {isEnglish
+                ? `${pendingCustomJobFile.format} selected. Job-description parsing must be connected before it can be used.`
+                : `${pendingCustomJobFile.format} 文件已选择；接入岗位文件解析后即可读取并使用。`}
+            </p>
           ) : null}
 
           <div className="flex items-center gap-4 text-[13px] text-[#71819a] before:h-px before:flex-1 before:bg-[#dce4ef] after:h-px after:flex-1 after:bg-[#dce4ef]">
@@ -1804,7 +1974,13 @@ function PrepareWizard({
             <span className="relative mt-2.5 block">
               <textarea
                 value={newJobDescription}
-                onChange={(event) => onJobDescriptionChange(event.target.value)}
+                onChange={(event) => {
+                  onJobDescriptionChange(event.target.value);
+                  if (pendingCustomJobFile) {
+                    setPendingCustomJobFile(null);
+                    setCustomJobFilename("");
+                  }
+                }}
                 maxLength={5000}
                 rows={6}
                 placeholder={
@@ -1812,11 +1988,35 @@ function PrepareWizard({
                     ? "Paste the responsibilities and application requirements"
                     : "粘贴岗位职责和申请要求"
                 }
-                className="min-h-[150px] w-full resize-none rounded-[14px] border border-[#d5deea] bg-white px-4 pb-10 pt-4 text-[14px] leading-6 text-ink outline-none transition placeholder:text-[#95a1b4] focus:border-brand focus:ring-4 focus:ring-brand/10"
+                aria-invalid={
+                  newJobDescription.trim().length > 0 && newJobDescription.trim().length < 20
+                }
+                className={`min-h-[150px] w-full resize-none rounded-[14px] border bg-white px-4 pb-10 pt-4 text-[14px] leading-6 text-ink outline-none transition placeholder:text-[#95a1b4] focus:ring-4 ${
+                  newJobDescription.trim().length > 0 && newJobDescription.trim().length < 20
+                    ? "border-[#f3a6af] focus:border-[#e55b6b] focus:ring-[#e55b6b]/10"
+                    : "border-[#d5deea] focus:border-brand focus:ring-brand/10"
+                }`}
               />
-              <span className="pointer-events-none absolute bottom-3 right-4 text-xs tabular-nums text-[#71819a]">
+              <span
+                className={`pointer-events-none absolute bottom-3 right-4 text-xs tabular-nums ${
+                  newJobDescription.trim().length > 0 && newJobDescription.trim().length < 20
+                    ? "text-[#d9485a]"
+                    : "text-[#71819a]"
+                }`}
+              >
                 {newJobDescription.length} / 5000
               </span>
+            </span>
+            <span
+              className={`mt-2 block text-xs leading-5 ${
+                newJobDescription.trim().length > 0 && newJobDescription.trim().length < 20
+                  ? "text-[#d9485a]"
+                  : "text-[#71819a]"
+              }`}
+            >
+              {isEnglish
+                ? "Enter at least 20 characters so AI can understand the role."
+                : "至少填写 20 个字，帮助 AI 理解岗位要求。"}
             </span>
           </label>
 
@@ -2524,19 +2724,41 @@ function PrepareWizard({
               </div>
 
               <div className={`${surfaceCardClass} mt-3 space-y-4`}>
+                <label className="block">
+                  <span className="text-sm font-semibold text-ink">简历名称</span>
+                  <input
+                    value={cvTitle}
+                    onChange={(event) => {
+                      onCvTitleChange(event.target.value);
+                      setResumeUploadError("");
+                    }}
+                    placeholder="例如：产品经理简历"
+                    className={`${fieldClass} mt-2`}
+                  />
+                </label>
+
                 {resumeInputMode === "file" ? (
-                  cvFilename ? (
+                  cvFilename || pendingResumeFile ? (
                     <div className="rounded-[12px] border border-brand/25 bg-[#eef6ff] p-4">
                       <div className="flex items-start gap-3">
                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[11px] bg-white text-brand shadow-[0_2px_8px_rgba(54,120,255,0.08)]">
                           <FileText size={21} />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink">{cvFilename}</p>
-                          <p className="mt-1 flex items-center gap-1.5 text-xs text-[#16875f]">
-                            <CheckCircle2 size={14} />
-                            已读取 {cvDraft.trim().length} 个字符
+                          <p className="truncate text-sm font-semibold text-ink">
+                            {pendingResumeFile?.name || cvFilename}
                           </p>
+                          {pendingResumeFile ? (
+                            <p className="mt-1 flex items-center gap-1.5 text-xs text-[#b36a16]">
+                              <Clock3 size={14} />
+                              {pendingResumeFile.format} 文件已选择，等待解析服务
+                            </p>
+                          ) : (
+                            <p className="mt-1 flex items-center gap-1.5 text-xs text-[#16875f]">
+                              <CheckCircle2 size={14} />
+                              已读取 {cvDraft.trim().length} 个字符
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -2544,7 +2766,7 @@ function PrepareWizard({
                           重新选择
                           <input
                             type="file"
-                            accept=".txt,.md,.markdown,text/plain,text/markdown"
+                            accept=".pdf,.doc,.docx,.txt,.md,.markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
                             className="hidden"
                             onChange={(event) => {
                               const file = event.currentTarget.files?.[0];
@@ -2569,11 +2791,11 @@ function PrepareWizard({
                       </span>
                       <span className="mt-3 text-sm font-semibold text-ink">选择简历文件</span>
                       <span className="mt-1 text-xs leading-5 text-muted">
-                        支持 TXT、Markdown 格式
+                        支持 PDF、Word、TXT、Markdown 格式
                       </span>
                       <input
                         type="file"
-                        accept=".txt,.md,.markdown,text/plain,text/markdown"
+                        accept=".pdf,.doc,.docx,.txt,.md,.markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
                         className="hidden"
                         onChange={(event) => {
                           const file = event.currentTarget.files?.[0];
@@ -2602,23 +2824,15 @@ function PrepareWizard({
                   </label>
                 )}
 
-                <label className="block">
-                  <span className="text-sm font-semibold text-ink">简历名称</span>
-                  <input
-                    value={cvTitle}
-                    onChange={(event) => {
-                      onCvTitleChange(event.target.value);
-                      setResumeUploadError("");
-                    }}
-                    placeholder="例如：产品经理简历"
-                    className={`${fieldClass} mt-2`}
-                  />
-                </label>
-
                 {resumeUploadError || cvError ? (
                   <p className="flex items-start gap-2 rounded-[10px] bg-[#fff4f5] px-3 py-2.5 text-xs leading-5 text-[#c53d52]">
                     <AlertTriangle className="mt-0.5 shrink-0" size={15} />
                     {resumeUploadError || "暂时无法保存这份简历，请检查内容后重试。"}
+                  </p>
+                ) : pendingResumeFile ? (
+                  <p className="flex items-start gap-2 rounded-[10px] bg-[#fff8ed] px-3 py-2.5 text-xs leading-5 text-[#9a641f]">
+                    <AlertTriangle className="mt-0.5 shrink-0" size={15} />
+                    前端文件选择已完成；接入 PDF/Word 解析接口后即可读取并保存。
                   </p>
                 ) : cvDraft.trim().length >= 20 ? (
                   <p className="flex items-center gap-2 text-xs text-[#16875f]">
@@ -2643,11 +2857,20 @@ function PrepareWizard({
                 ) : null}
                 <button
                   type="button"
-                  disabled={savingCv || !cvTitle.trim() || cvDraft.trim().length < 20}
+                  disabled={
+                    savingCv ||
+                    Boolean(pendingResumeFile) ||
+                    !cvTitle.trim() ||
+                    cvDraft.trim().length < 20
+                  }
                   onClick={() => void saveAndUseResume()}
                   className={`${primaryButtonClass} h-12 w-full px-4`}
                 >
-                  {savingCv ? "正在保存简历..." : "保存并使用"}
+                  {savingCv
+                    ? "正在保存简历..."
+                    : pendingResumeFile
+                      ? "等待文件解析"
+                      : "保存并使用"}
                 </button>
               </div>
             </div>
@@ -2656,25 +2879,57 @@ function PrepareWizard({
               {cvs.map((cv) => {
                 const selected = cv.id === selectedCvId;
                 return (
-                  <button
+                  <article
                     key={cv.id}
-                    type="button"
-                    onClick={() => onSelectCv(cv.id)}
-                    className={`w-full rounded-[14px] border p-4 text-left shadow-soft ${
+                    className={`w-full overflow-hidden rounded-[14px] border text-left shadow-soft ${
                       selected ? "border-brand bg-cloud" : "border-[#e2e9f3] bg-white"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[15px] font-semibold text-ink">{cv.title}</p>
-                        <p className="mt-1 text-xs text-muted">更新于 {formatDate(cv.updated_at)}</p>
+                    <button
+                      type="button"
+                      onClick={() => onSelectCv(cv.id)}
+                      className="w-full p-4 text-left"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-semibold text-ink">{cv.title}</p>
+                          <p className="mt-1 truncate text-xs text-muted">
+                            {cv.source_filename || "文本简历"} · 更新于 {formatDate(cv.updated_at)}
+                          </p>
+                        </div>
+                        <CheckCircle2 className={selected ? "text-brand" : "text-slate-300"} size={20} />
                       </div>
-                      <CheckCircle2 className={selected ? "text-brand" : "text-slate-300"} size={20} />
+                      <p className={`mt-3 text-sm font-semibold ${selected ? "text-brand" : "text-[#50607a]"}`}>
+                        {selected ? "已选择用于本次面试" : "使用这份简历"}
+                      </p>
+                    </button>
+                    <div
+                      className={`grid grid-cols-2 border-t ${
+                        selected ? "border-brand/15" : "border-[#e5ebf4]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewCv(cv)}
+                        className={`flex h-11 items-center justify-center gap-2 border-r text-sm font-semibold transition active:bg-white/70 ${
+                          selected
+                            ? "border-brand/15 text-brand"
+                            : "border-[#e5ebf4] text-[#50607a]"
+                        }`}
+                      >
+                        <Eye size={16} />
+                        {isEnglish ? "View" : "查看"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCvPendingDeletion(cv)}
+                        className="flex h-11 items-center justify-center gap-2 text-sm font-semibold text-[#c94b5d] transition active:bg-[#fff4f5]"
+                      >
+                        <Trash2 size={16} />
+                        {isEnglish ? "Delete" : "删除"}
+                      </button>
                     </div>
-                    <p className={`mt-3 text-sm font-semibold ${selected ? "text-brand" : "text-[#50607a]"}`}>
-                      {selected ? "已选择" : "使用这份简历"}
-                    </p>
-                  </button>
+                  </article>
                 );
               })}
 
@@ -2837,16 +3092,6 @@ function PrepareWizard({
 
           <div className="mt-5 space-y-3">
             <SettingChoiceCard
-              icon={<Languages size={18} />}
-              label={isEnglish ? "Interview language" : "面试语言"}
-              value={interviewLanguageChoice}
-              options={[
-                { value: "en", label: isEnglish ? "English" : "英文面试" },
-                { value: "zh", label: isEnglish ? "Chinese" : "中文面试" }
-              ]}
-              onChange={(value) => setInterviewLanguageChoice(value as "en" | "zh")}
-            />
-            <SettingChoiceCard
               icon={<FileText size={18} />}
               label={isEnglish ? "Answer method" : "回答方式"}
               value={answerModeChoice}
@@ -2935,6 +3180,26 @@ function PrepareWizard({
             </button>
           </div>
         </div>
+      ) : null}
+
+      {previewCv ? (
+        <ResumePreviewSheet
+          cv={previewCv}
+          isSelected={previewCv.id === selectedCvId}
+          language={language}
+          onClose={() => setPreviewCv(null)}
+        />
+      ) : null}
+      {cvPendingDeletion ? (
+        <DeleteResumeConfirmation
+          cv={cvPendingDeletion}
+          language={language}
+          onCancel={() => setCvPendingDeletion(null)}
+          onConfirm={() => {
+            onDeleteCv(cvPendingDeletion.id);
+            setCvPendingDeletion(null);
+          }}
+        />
       ) : null}
     </section>
   );
@@ -3063,6 +3328,151 @@ function IntroFeatureIcon({ position }: { position: "left" | "center" | "right" 
   );
 }
 
+function ResumePreviewSheet({
+  cv,
+  isSelected,
+  language,
+  onClose
+}: {
+  cv: CandidateCV;
+  isSelected: boolean;
+  language: "zh" | "en";
+  onClose: () => void;
+}) {
+  const isEnglish = language === "en";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#102a4c]/35 md:absolute">
+      <button
+        type="button"
+        aria-label={isEnglish ? "Close resume preview" : "关闭简历预览"}
+        onClick={onClose}
+        className="absolute inset-0"
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="resume-preview-title"
+        className="relative flex max-h-[88%] w-full flex-col rounded-t-[24px] bg-white px-5 pb-6 pt-4 shadow-[0_-18px_50px_rgba(16,42,76,0.16)]"
+      >
+        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-[#dce5f2]" aria-hidden="true" />
+        <header className="relative mt-3 flex min-h-10 shrink-0 items-center justify-center">
+          <h2 id="resume-preview-title" className="text-[17px] font-semibold text-ink">
+            {isEnglish ? "Resume preview" : "查看简历"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isEnglish ? "Close" : "关闭"}
+            className="absolute right-[-8px] grid h-10 w-10 place-items-center text-[#0f172a]"
+          >
+            <X size={22} />
+          </button>
+        </header>
+
+        <div className="mt-4 shrink-0 rounded-[14px] border border-[#e2e9f3] bg-[#f6f8fc] p-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-white text-brand shadow-soft">
+              <FileText size={20} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="max-w-full truncate text-sm font-semibold text-ink">{cv.title}</h3>
+                {isSelected ? (
+                  <span className="rounded-full bg-[#e7f0ff] px-2 py-1 text-[10px] font-semibold text-brand">
+                    {isEnglish ? "In use" : "本次使用"}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 truncate text-xs text-muted">
+                {cv.source_filename || (isEnglish ? "Saved text resume" : "系统保存的文本简历")}
+              </p>
+              <p className="mt-1 text-[11px] text-[#8795aa]">
+                {isEnglish ? "Updated" : "更新于"} {formatDate(cv.updated_at)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-[14px] border border-[#e2e9f3] bg-white p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-[#50607a]">
+            {cv.content || (isEnglish ? "No resume content is available." : "暂无可预览的简历内容。")}
+          </pre>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className={`${primaryButtonClass} mt-3 h-12 w-full shrink-0 px-5`}
+        >
+          {isEnglish ? "Close" : "确认无误"}
+        </button>
+      </section>
+    </div>
+  );
+}
+
+function DeleteResumeConfirmation({
+  cv,
+  language,
+  onCancel,
+  onConfirm
+}: {
+  cv: CandidateCV;
+  language: "zh" | "en";
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const isEnglish = language === "en";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#102a4c]/35 md:absolute">
+      <button
+        type="button"
+        aria-label={isEnglish ? "Cancel delete" : "取消删除"}
+        className="absolute inset-0"
+        onClick={onCancel}
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-resume-title"
+        className="safe-bottom relative w-full rounded-t-[24px] bg-white px-5 pb-5 pt-3 shadow-[0_-18px_50px_rgba(16,42,76,0.18)]"
+      >
+        <div className="mx-auto h-1 w-10 rounded-full bg-[#d7dfeb]" aria-hidden="true" />
+        <span className="mx-auto mt-5 grid h-12 w-12 place-items-center rounded-full bg-[#fff1f3] text-[#c94b5d]">
+          <Trash2 size={22} />
+        </span>
+        <h2 id="delete-resume-title" className="mt-3 text-center text-[19px] font-bold text-ink">
+          {isEnglish ? "Delete this resume?" : "删除这份简历？"}
+        </h2>
+        <p className="mt-2 truncate text-center text-sm font-semibold text-[#50607a]">{cv.title}</p>
+        <p className="mt-2 text-center text-sm leading-6 text-muted">
+          {isEnglish
+            ? "It will no longer appear in your resume list."
+            : "删除后，这份简历将不再出现在简历列表中。"}
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="h-12 rounded-[14px] border border-[#dce5f1] bg-white text-sm font-semibold text-ink"
+          >
+            {isEnglish ? "Cancel" : "取消"}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="h-12 rounded-[14px] bg-[#d94f62] text-sm font-semibold text-white shadow-[0_8px_18px_rgba(217,79,98,0.2)]"
+          >
+            {isEnglish ? "Delete resume" : "删除简历"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function MobileProfileCard({
   profile,
   selectedCv,
@@ -3085,6 +3495,7 @@ function MobileProfileCard({
   savingCompletion: boolean;
 }) {
   const [questionsExpanded, setQuestionsExpanded] = useState(false);
+  const isEnglish = language === "en";
   const usesSelectedCv = Boolean(
     profile && selectedCv && profile.source_cv_ids.includes(selectedCv.id)
   );
@@ -3107,14 +3518,28 @@ function MobileProfileCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-semibold text-ink">个人资料</h2>
+              <h2 className="text-[15px] font-semibold text-ink">
+                {isEnglish ? "Candidate profile" : "个人资料"}
+              </h2>
               <p className="mt-1 text-xs leading-5 text-muted">
-                从简历维护长期个人资料，补齐岗位匹配和面试准备所需信息。
+                {isEnglish
+                  ? "Keep your profile in sync with your resume for role matching and interview preparation."
+                  : "从简历维护长期个人资料，补齐岗位匹配和面试准备所需信息。"}
               </p>
             </div>
             {generating || profile ? (
               <span className="shrink-0 rounded-full bg-cloud px-2.5 py-1 text-[11px] font-semibold text-brand">
-                {generating ? "更新中" : currentProfile ? `完整度 ${completeness}%` : "待更新"}
+                {generating
+                  ? isEnglish
+                    ? "Updating"
+                    : "更新中"
+                  : currentProfile
+                    ? isEnglish
+                      ? `${completeness}% complete`
+                      : `完整度 ${completeness}%`
+                    : isEnglish
+                      ? "Update needed"
+                      : "待更新"}
               </span>
             ) : null}
           </div>
@@ -3128,12 +3553,24 @@ function MobileProfileCard({
                 />
               </div>
               <p className="mt-2 text-[11px] text-muted">
-                {generating ? "正在读取当前简历" : "个人资料已与当前简历同步"}
+                {generating
+                  ? isEnglish
+                    ? "Reading the current resume"
+                    : "正在读取当前简历"
+                  : isEnglish
+                    ? "Profile synced with the current resume"
+                    : "个人资料已与当前简历同步"}
               </p>
             </div>
           ) : selectedCv ? (
             <p className="mt-3 text-[11px] leading-5 text-muted">
-              {generating ? "正在根据当前简历生成个人资料..." : "当前简历尚未同步到个人资料"}
+              {generating
+                ? isEnglish
+                  ? "Building your profile from the current resume..."
+                  : "正在根据当前简历生成个人资料..."
+                : isEnglish
+                  ? "The current resume has not been synced to your profile"
+                  : "当前简历尚未同步到个人资料"}
             </p>
           ) : null}
         </div>
@@ -3170,14 +3607,14 @@ function MobileProfileCard({
               {getLocalizedProfileSummary(currentProfile, language)}
             </p>
           ) : null}
-          {currentProfile.skills.length ? (
+          {getLocalizedProfileSkillNames(currentProfile, language).length ? (
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {currentProfile.skills.slice(0, 8).map((skill) => (
+              {getLocalizedProfileSkillNames(currentProfile, language).map((skill) => (
                 <span
-                  key={skill.name}
+                  key={skill}
                   className="rounded-[8px] border border-[#e2e9f3] bg-white px-2 py-1 text-[11px] font-medium text-[#50607a]"
                 >
-                  {skill.name}
+                  {skill}
                 </span>
               ))}
             </div>
@@ -3253,22 +3690,80 @@ function MobileProfileCard({
         </div>
       ) : currentProfile && completeness < 100 ? (
         <p className="mt-4 border-t border-[#e5ebf4] pt-3 text-xs leading-5 text-muted">
-          暂时没有新的补充问题，可以从当前简历重新更新个人资料。
+          {isEnglish
+            ? "There are no new questions. You can refresh the profile from the current resume."
+            : "暂时没有新的补充问题，可以从当前简历重新更新个人资料。"}
         </p>
       ) : currentProfile ? (
         <p className="mt-4 flex items-center gap-2 border-t border-[#e5ebf4] pt-3 text-xs text-[#16875f]">
           <CheckCircle2 size={15} />
-          个人资料已完善
+          {isEnglish ? "Profile complete" : "个人资料已完善"}
         </p>
       ) : null}
 
-      {error ? <p className="mt-2 text-xs leading-5 text-amber-700">个人资料暂时无法更新，请稍后重试。</p> : null}
+      {error ? (
+        <p className="mt-2 text-xs leading-5 text-amber-700">
+          {isEnglish
+            ? "The profile could not be updated. Please try again later."
+            : "个人资料暂时无法更新，请稍后重试。"}
+        </p>
+      ) : null}
     </section>
   );
 }
 
 function containsChineseText(value?: string | null) {
   return Boolean(value && /[\u3400-\u9fff]/u.test(value));
+}
+
+const profileSkillLabelsZh: Record<string, string> = {
+  "document management": "文档管理",
+  "interpersonal and written communication": "人际与书面沟通",
+  "written communication": "书面沟通",
+  "verbal communication": "口头沟通",
+  communication: "沟通能力",
+  "team collaboration": "团队协作",
+  teamwork: "团队协作",
+  "client relations": "客户关系维护",
+  "customer relations": "客户关系维护",
+  "customer service": "客户服务",
+  "problem-solving": "问题解决",
+  "problem solving": "问题解决",
+  "project leadership": "项目领导力",
+  leadership: "领导力",
+  "project management": "项目管理",
+  "time management": "时间管理",
+  "stakeholder management": "利益相关方管理",
+  "relationship building": "关系维护",
+  "attention to detail": "细节关注",
+  "event management": "活动管理",
+  "office administration": "办公室行政",
+  "administrative support": "行政支持",
+  "data entry": "数据录入",
+  "ms office": "Office 办公软件",
+  "microsoft office": "Office 办公软件",
+  english: "英语",
+  mandarin: "普通话",
+  cantonese: "粤语"
+};
+
+const profileTechnicalSkillNames = /^(aws|azure|gcp|docker|kubernetes|terraform|python|java|javascript|typescript|react|vue|angular|node(?:\.js)?|sql|mysql|postgresql|mongodb|git|github|figma|power bi|tableau|excel)$/i;
+
+function localizeProfileSkillName(value: string, language: "zh" | "en") {
+  const skill = value.trim();
+  if (!skill || language === "en" || containsChineseText(skill)) return skill;
+  return profileSkillLabelsZh[skill.toLowerCase()] ||
+    (profileTechnicalSkillNames.test(skill) ? skill : "");
+}
+
+function getLocalizedProfileSkillNames(
+  profile: CandidateProfile,
+  language: "zh" | "en"
+) {
+  const localized = profile.skills
+    .map((skill) => localizeProfileSkillName(skill.name, language))
+    .filter(Boolean);
+  return Array.from(new Set(localized)).slice(0, 8);
 }
 
 function localizeProfileHeadline(
@@ -3307,10 +3802,7 @@ function getLocalizedProfileSummary(
   if (language === "en") return summary;
   if (containsChineseText(summary)) return summary;
 
-  const skillNames = profile.skills
-    .map((skill) => skill.name.trim())
-    .filter(Boolean)
-    .slice(0, 4);
+  const skillNames = getLocalizedProfileSkillNames(profile, language).slice(0, 4);
   const experienceText =
     profile.years_of_experience != null
       ? `已根据当前简历整理 ${profile.years_of_experience} 年相关经验`
@@ -3365,7 +3857,7 @@ function localizeProfileQuestion(value: string, language: "zh" | "en" = "zh") {
     return "你是否有推荐信，或前任经理对你工作方式的评价？";
   }
 
-  return normalizedValue;
+  return "请补充一项有助于 AI 更准确了解你的求职方向或相关经历的信息。";
 }
 
 function SettingChoiceCard({

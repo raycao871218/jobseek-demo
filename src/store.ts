@@ -19,11 +19,13 @@ interface InterviewState {
   turns: InterviewTurn[];
   evaluations: AnswerEvaluation[];
   finalReport: FinalReport | null;
+  settingsReturnVersion: number;
   loading: boolean;
   error: string | null;
   start: (payload: CreateInterviewPayload) => Promise<void>;
   answer: (value: string) => Promise<void>;
   restore: (sessionId: string) => Promise<void>;
+  endInterview: () => void;
   reset: () => void;
 }
 
@@ -37,6 +39,7 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
   turns: [],
   evaluations: [],
   finalReport: null,
+  settingsReturnVersion: 0,
   loading: false,
   error: null,
 
@@ -86,6 +89,8 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
     set({ loading: true, error: null, turns: [...turns, candidateTurn] });
     try {
       const data = await submitAnswer(sessionId, value);
+      if (get().sessionId !== sessionId || get().stage !== "interview") return;
+
       const nextTurns = [...get().turns];
       if (data.next_question) {
         nextTurns.push({
@@ -106,6 +111,8 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
         loading: false
       });
     } catch (error) {
+      if (get().sessionId !== sessionId || get().stage !== "interview") return;
+
       set({
         loading: false,
         error: error instanceof Error ? error.message : "回答提交失败，请重新提交。"
@@ -132,6 +139,22 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
       window.localStorage.removeItem(storageKey);
       set({ loading: false, error: null });
     }
+  },
+
+  endInterview() {
+    window.localStorage.removeItem(storageKey);
+    set((state) => ({
+      stage: "prepare",
+      sessionId: null,
+      blueprint: null,
+      currentQuestion: null,
+      turns: [],
+      evaluations: [],
+      finalReport: null,
+      settingsReturnVersion: state.settingsReturnVersion + 1,
+      loading: false,
+      error: null
+    }));
   },
 
   reset() {
