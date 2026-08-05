@@ -21,6 +21,16 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+}
+
+html {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -31,15 +41,21 @@ body {
 }
 
 #root {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   overflow-x: hidden;
 }
 
 .app-stage {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
 }
 
 .app-canvas-preview {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
 }
 
@@ -49,7 +65,7 @@ body {
 
 .app-canvas {
   position: relative;
-  width: 100%;
+  width: min(100%, 414px);
   max-width: 414px;
   height: 100dvh;
   margin: 0 auto;
@@ -68,6 +84,37 @@ body {
 
 .device-scroll-area::-webkit-scrollbar {
   display: none;
+}
+
+.interview-screen {
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.interview-transcript {
+  width: 100%;
+  max-width: 100%;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+
+.interview-bubble {
+  min-width: 0;
+  max-width: calc(100% - 40px);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.interview-composer {
+  max-width: none;
+  contain: inline-size;
+}
+
+.interview-composer textarea {
+  font-size: 16px;
+  touch-action: manipulation;
 }
 
 @media (min-width: 768px) {
@@ -176,6 +223,11 @@ textarea {
 
 .safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.device-scroll-area .safe-bottom.sticky.bottom-0 {
+  flex-shrink: 0;
+  z-index: 30;
 }
 
 /* Keep the live preview aligned with the GEX brand even after Tailwind config hot reloads. */
