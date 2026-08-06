@@ -62,9 +62,10 @@ export function App() {
               <div className="mx-4 mt-4 flex gap-3 rounded-2xl border border-red-200/70 bg-white/90 p-3 text-sm text-red-700 shadow-soft">
                 <AlertCircle className="mt-0.5 shrink-0" size={16} />
                 <p>
-                  {previewLanguage === "en"
-                    ? "The action could not be completed. Check your connection and try again."
-                    : "操作没有完成，请检查网络后重试。"}
+                  {error ||
+                    (previewLanguage === "en"
+                      ? "The action could not be completed. Check your connection and try again."
+                      : "操作没有完成，请检查网络后重试。")}
                 </p>
               </div>
             ) : null}

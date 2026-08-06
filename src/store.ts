@@ -5,6 +5,7 @@ import type {
   FinalReport,
   InterviewBlueprint,
   InterviewQuestion,
+  InterviewSession,
   InterviewTurn
 } from "./types";
 import { createInterview, getInterview, submitAnswer } from "./api";
@@ -25,11 +26,60 @@ interface InterviewState {
   start: (payload: CreateInterviewPayload) => Promise<void>;
   answer: (value: string) => Promise<void>;
   restore: (sessionId: string) => Promise<void>;
+  reconnect: () => Promise<void>;
   endInterview: () => void;
   reset: () => void;
 }
 
 const storageKey = "ai-interview-session-id";
+
+type SetInterviewState = (
+  partial:
+    | Partial<InterviewState>
+    | ((state: InterviewState) => Partial<InterviewState>)
+) => void;
+
+function applySessionState(
+  set: SetInterviewState,
+  sessionId: string,
+  session: InterviewSession
+) {
+  window.localStorage.setItem(storageKey, sessionId);
+  set({
+    stage: session.status === "completed" ? "report" : "interview",
+    sessionId,
+    blueprint: session.blueprint,
+    currentQuestion:
+      session.status === "completed"
+        ? null
+        : session.questions[session.questions.length - 1] || null,
+    turns: session.turns,
+    evaluations: session.evaluations,
+    finalReport: session.final_report,
+    loading: false,
+    error: null
+  });
+}
+
+async function recoverSession(sessionId: string, attempts: number) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const data = await getInterview(sessionId);
+      return data.session;
+    } catch {
+      if (attempt < attempts - 1) {
+        await waitFor((attempt + 1) * 1500);
+      }
+    }
+  }
+  return null;
+}
+
+function waitFor(ms: number) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
 
 export const useInterviewStore = create<InterviewState>((set, get) => ({
   stage: "prepare",
@@ -114,8 +164,22 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
       if (get().sessionId !== sessionId || get().stage !== "interview") return;
 
       set({
+        loading: true,
+        error: "连接中断，正在尝试恢复面试进度..."
+      });
+
+      const recovered = await recoverSession(sessionId, 3);
+      if (recovered) {
+        applySessionState(set, sessionId, recovered);
+        return;
+      }
+
+      set({
         loading: false,
-        error: error instanceof Error ? error.message : "回答提交失败，请重新提交。"
+        error:
+          error instanceof Error
+            ? `${error.message}。已保留当前面试，请点击重新连接。`
+            : "连接中断，已保留当前面试，请点击重新连接。"
       });
     }
   },
@@ -124,21 +188,28 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const data = await getInterview(sessionId);
-      const session = data.session;
-      set({
-        stage: session.status === "completed" ? "report" : "interview",
-        sessionId,
-        blueprint: session.blueprint,
-        currentQuestion: session.questions[session.questions.length - 1] || null,
-        turns: session.turns,
-        evaluations: session.evaluations,
-        finalReport: session.final_report,
-        loading: false
-      });
+      applySessionState(set, sessionId, data.session);
     } catch {
       window.localStorage.removeItem(storageKey);
       set({ loading: false, error: null });
     }
+  },
+
+  async reconnect() {
+    const sessionId = get().sessionId || getStoredSessionId();
+    if (!sessionId) return;
+
+    set({ loading: true, error: "正在重新连接面试..." });
+    const recovered = await recoverSession(sessionId, 3);
+    if (recovered) {
+      applySessionState(set, sessionId, recovered);
+      return;
+    }
+
+    set({
+      loading: false,
+      error: "暂时无法重新连接，请检查网络后再试。刷新页面也会自动尝试恢复。"
+    });
   },
 
   endInterview() {

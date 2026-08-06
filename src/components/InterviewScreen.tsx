@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Languages, Send, SkipForward, Sparkles } from "lucide-react";
+import { ChevronLeft, Languages, RefreshCw, Send, SkipForward, Sparkles } from "lucide-react";
 import { useInterviewStore } from "../store";
 
 const skippedAnswerValue = "__SKIPPED__";
 
 export function InterviewScreen() {
-  const { blueprint, currentQuestion, turns, loading, answer, endInterview } = useInterviewStore();
+  const {
+    blueprint,
+    currentQuestion,
+    turns,
+    loading,
+    error,
+    sessionId,
+    answer,
+    reconnect,
+    endInterview
+  } = useInterviewStore();
   const [draft, setDraft] = useState("");
   const [showEndConfirmation, setShowEndConfirmation] = useState(false);
   const [translatedTurnIds, setTranslatedTurnIds] = useState<Set<string>>(new Set());
@@ -70,6 +80,21 @@ export function InterviewScreen() {
         >
           {blueprint.role_title}
         </p>
+
+        {error && sessionId ? (
+          <div className="mt-3 rounded-[14px] border border-amber-200 bg-amber-50 px-3 py-3 text-xs leading-5 text-amber-800">
+            <p>{error}</p>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void reconnect()}
+              className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 font-semibold text-amber-800 shadow-sm disabled:text-amber-300"
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              重新连接
+            </button>
+          </div>
+        ) : null}
       </header>
 
       <div
