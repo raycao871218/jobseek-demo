@@ -5,22 +5,53 @@ import type {
   ApplicationMaterialStyle,
   CandidateCV,
   CandidateProfileResponse,
+  CandidateProfilesResponse,
   CreateInterviewPayload,
   CreateInterviewResponse,
   CVResponse,
   CVsResponse,
+  EffectiveRulesResponse,
   JobDescriptionAnalysisResponse,
   JobDescriptionProfileResponse,
   JobFitEvaluationResponse,
   JobFitEvaluationsResponse,
+  PromptTemplateResponse,
+  PromptTemplatesResponse,
   RecruitmentJobResponse,
   RecruitmentJobsResponse,
+  ReportFeedbackListResponse,
+  ReportFeedbackResponse,
+  RuleResponse,
+  RulesResponse,
+  SeedPromptTemplatesResponse,
+  SeedRulesResponse,
   SessionResponse,
   SubmitAnswerResponse,
   UserInterviewHistoryResponse
 } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+
+type QueryPrimitive = string | number | boolean | null | undefined;
+
+function buildQuery(params: Record<string, QueryPrimitive | QueryPrimitive[]>) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== "") {
+          query.append(key, String(item));
+        }
+      });
+      return;
+    }
+    if (value !== undefined && value !== null && value !== "") {
+      query.set(key, String(value));
+    }
+  });
+  const queryString = query.toString();
+  return queryString ? `?${queryString}` : "";
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -44,6 +75,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return (await response.json()) as T;
 }
 
@@ -54,8 +89,21 @@ export function createInterview(payload: CreateInterviewPayload) {
   });
 }
 
-export function listRecruitmentJobs() {
-  return request<RecruitmentJobsResponse>("/v1/recruitment-jobs?status=open&limit=200");
+export type ListRecruitmentJobsParams = {
+  status?: string | null;
+  country_code?: string | null;
+  city_id?: string | null;
+  industry_id?: string | null;
+  job_type_id?: string | null;
+  work_mode_id?: string | null;
+  visibility_scope?: string | null;
+  limit?: number | null;
+};
+
+export function listRecruitmentJobs(params: ListRecruitmentJobsParams = {}) {
+  return request<RecruitmentJobsResponse>(
+    `/v1/recruitment-jobs${buildQuery({ status: "open", limit: 200, ...params })}`
+  );
 }
 
 export function createRecruitmentJob(payload: {
@@ -103,31 +151,61 @@ export function createUserCv(
   });
 }
 
+export function analyzeCandidateProfile(payload: {
+  cv_content: string;
+  source_filename?: string | null;
+  title?: string | null;
+}) {
+  return request<CandidateProfileResponse>("/v1/candidate-profiles/analyze", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
 export function getCandidateProfile(userId: string) {
   return request<CandidateProfileResponse>(
     `/v1/users/${encodeURIComponent(userId)}/candidate-profile`
   );
 }
 
-export function generateCandidateProfileFromCv(userId: string, cvId: string) {
+export function listCandidateProfiles(userId: string) {
+  return request<CandidateProfilesResponse>(
+    `/v1/users/${encodeURIComponent(userId)}/candidate-profiles?limit=50`
+  );
+}
+
+export function getCandidateProfileById(userId: string, profileId: string) {
+  return request<CandidateProfileResponse>(
+    `/v1/users/${encodeURIComponent(userId)}/candidate-profiles/${encodeURIComponent(
+      profileId
+    )}`
+  );
+}
+
+export function generateCandidateProfileFromCv(
+  userId: string,
+  cvId: string,
+  profileId?: string | null
+) {
   return request<CandidateProfileResponse>(
     `/v1/users/${encodeURIComponent(userId)}/candidate-profile/from-cv`,
     {
       method: "POST",
-      body: JSON.stringify({ cv_id: cvId })
+      body: JSON.stringify({ cv_id: cvId, profile_id: profileId || undefined })
     }
   );
 }
 
 export function recordCandidateProfileCompletionAnswers(
   userId: string,
-  answers: Array<{ question_id: string; answer: string }>
+  answers: Array<{ question_id: string; answer: string }>,
+  profileId?: string | null
 ) {
   return request<CandidateProfileResponse>(
     `/v1/users/${encodeURIComponent(userId)}/candidate-profile/completion-answers`,
     {
       method: "POST",
-      body: JSON.stringify({ answers })
+      body: JSON.stringify({ answers, profile_id: profileId || undefined })
     }
   );
 }
@@ -141,6 +219,7 @@ export function createJobFitEvaluation(
     level?: string | null;
     job_id?: string | null;
     cv_id?: string | null;
+    profile_id?: string | null;
   }
 ) {
   return request<JobFitEvaluationResponse>(
@@ -158,6 +237,14 @@ export function listJobFitEvaluations(userId: string) {
   );
 }
 
+export function getJobFitEvaluation(userId: string, evaluationId: string) {
+  return request<JobFitEvaluationResponse>(
+    `/v1/users/${encodeURIComponent(userId)}/job-fit-evaluations/${encodeURIComponent(
+      evaluationId
+    )}`
+  );
+}
+
 export function createApplicationMaterial(
   userId: string,
   payload: {
@@ -166,6 +253,7 @@ export function createApplicationMaterial(
     company_name?: string | null;
     job_id?: string | null;
     cv_id?: string | null;
+    profile_id?: string | null;
     job_fit_evaluation_id?: string | null;
     language: ApplicationMaterialLanguage;
     style: ApplicationMaterialStyle;
@@ -183,6 +271,14 @@ export function createApplicationMaterial(
 export function listApplicationMaterials(userId: string) {
   return request<ApplicationMaterialsResponse>(
     `/v1/users/${encodeURIComponent(userId)}/application-materials?limit=10`
+  );
+}
+
+export function getApplicationMaterial(userId: string, materialId: string) {
+  return request<ApplicationMaterialResponse>(
+    `/v1/users/${encodeURIComponent(userId)}/application-materials/${encodeURIComponent(
+      materialId
+    )}`
   );
 }
 
@@ -204,8 +300,105 @@ export function getInterview(sessionId: string) {
 }
 
 export async function submitReportFeedback(sessionId: string, payload: unknown) {
-  return request(`/v1/interviews/${sessionId}/report-feedback`, {
+  return request<ReportFeedbackResponse>(`/v1/interviews/${sessionId}/report-feedback`, {
     method: "POST",
     body: JSON.stringify(payload)
+  });
+}
+
+export function listReportFeedback(sessionId: string) {
+  return request<ReportFeedbackListResponse>(
+    `/v1/interviews/${encodeURIComponent(sessionId)}/report-feedback`
+  );
+}
+
+export function listInterviewRules(params: {
+  scope?: string | null;
+  industry_id?: string | null;
+  job_id?: string | null;
+  enabled_only?: boolean;
+} = {}) {
+  return request<RulesResponse>(`/v1/interview-rules${buildQuery(params)}`);
+}
+
+export function listEffectiveInterviewRules(params: {
+  industry_id?: string | null;
+  job_id?: string | null;
+  rule_ids?: string[];
+  disabled_global_rule_ids?: string[];
+} = {}) {
+  return request<EffectiveRulesResponse>(
+    `/v1/interview-rules/effective${buildQuery(params)}`
+  );
+}
+
+export function seedDefaultInterviewRules() {
+  return request<SeedRulesResponse>("/v1/interview-rules/seed-defaults", {
+    method: "POST"
+  });
+}
+
+export function upsertInterviewRule(payload: unknown) {
+  return request<RuleResponse>("/v1/interview-rules", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function getInterviewRule(ruleId: string) {
+  return request<RuleResponse>(`/v1/interview-rules/${encodeURIComponent(ruleId)}`);
+}
+
+export function updateInterviewRule(ruleId: string, payload: unknown) {
+  return request<RuleResponse>(`/v1/interview-rules/${encodeURIComponent(ruleId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function deleteInterviewRule(ruleId: string) {
+  return request<void>(`/v1/interview-rules/${encodeURIComponent(ruleId)}`, {
+    method: "DELETE"
+  });
+}
+
+export function listPromptTemplates(enabledOnly = false) {
+  return request<PromptTemplatesResponse>(
+    `/v1/prompt-templates${buildQuery({ enabled_only: enabledOnly })}`
+  );
+}
+
+export function seedDefaultPromptTemplates() {
+  return request<SeedPromptTemplatesResponse>("/v1/prompt-templates/seed-defaults", {
+    method: "POST"
+  });
+}
+
+export function upsertPromptTemplate(payload: unknown) {
+  return request<PromptTemplateResponse>("/v1/prompt-templates", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function getPromptTemplate(templateId: string) {
+  return request<PromptTemplateResponse>(
+    `/v1/prompt-templates/${encodeURIComponent(templateId)}`
+  );
+}
+
+export function updatePromptTemplate(templateId: string, payload: unknown) {
+  return request<PromptTemplateResponse>(
+    `/v1/prompt-templates/${encodeURIComponent(templateId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }
+  );
+}
+
+export function deletePromptTemplate(templateId: string) {
+  return request<void>(`/v1/prompt-templates/${encodeURIComponent(templateId)}`, {
+    method: "DELETE"
   });
 }

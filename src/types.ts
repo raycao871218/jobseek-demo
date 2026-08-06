@@ -240,6 +240,10 @@ export interface CandidateProfileResponse {
   profile: CandidateProfile;
 }
 
+export interface CandidateProfilesResponse {
+  profiles: CandidateProfile[];
+}
+
 export interface MatchedRequirement {
   requirement: string;
   priority: string;
@@ -486,6 +490,7 @@ export interface UserInterviewHistoryResponse {
 export interface CreateInterviewPayload {
   user_id?: string;
   cv_id?: string;
+  profile_id?: string;
   job_id?: string;
   fit_evaluation_id?: string;
   industry_id?: string;
@@ -502,4 +507,90 @@ export interface CreateInterviewPayload {
   max_duration_minutes?: number;
   max_questions?: number;
   max_followups?: number;
+}
+
+export type FeedbackSource = "candidate" | "user" | "admin" | "reviewer";
+
+export interface ReportFeedback {
+  id: string;
+  session_id: string;
+  source: FeedbackSource;
+  reviewer_id?: string | null;
+  rating?: number | null;
+  accuracy_rating?: number | null;
+  fairness_rating?: number | null;
+  usefulness_rating?: number | null;
+  agreed_with_decision?: boolean | null;
+  suggested_decision?: Decision | null;
+  comment?: string | null;
+  tags: string[];
+  created_at: string;
+}
+
+export interface ReportFeedbackResponse {
+  feedback: ReportFeedback;
+}
+
+export interface ReportFeedbackListResponse {
+  feedback: ReportFeedback[];
+}
+
+export type RuleScope = "global" | "industry" | "job";
+
+export interface InterviewRule {
+  id: string;
+  title: string;
+  description: string;
+  priority: number;
+  instructions: string[];
+  question_sequence: string[];
+}
+
+export interface StoredInterviewRule extends InterviewRule {
+  scope: RuleScope;
+  industry_id?: string | null;
+  job_id?: string | null;
+  enabled: boolean;
+  apply_by_default: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface RulesResponse {
+  rules: StoredInterviewRule[];
+}
+
+export interface EffectiveRulesResponse {
+  rules: InterviewRule[];
+}
+
+export interface RuleResponse {
+  rule: StoredInterviewRule;
+}
+
+export interface SeedRulesResponse {
+  inserted: number;
+}
+
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  variables: string[];
+  enabled: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface PromptTemplatesResponse {
+  templates: PromptTemplate[];
+}
+
+export interface PromptTemplateResponse {
+  template: PromptTemplate;
+}
+
+export interface SeedPromptTemplatesResponse {
+  inserted: number;
 }
