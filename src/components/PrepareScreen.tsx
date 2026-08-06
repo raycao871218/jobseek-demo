@@ -79,6 +79,7 @@ import type {
   InterviewSession,
   InterviewStage,
   JobDescriptionAnalysis,
+  JobDescriptionProfile,
   JobFitEvaluation,
   PromptTemplatesResponse,
   RecruitmentJob,
@@ -633,6 +634,18 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
     }
   }
 
+  async function saveEmployerGeneratedJob(title: string, description: string) {
+    const data = await createRecruitmentJob({
+      title,
+      job_description: description
+    });
+    setJobs((current) => [data.job, ...current.filter((job) => job.id !== data.job.id)]);
+    setSelectedJobId(data.job.id);
+    setJdDraft(buildJobDescription(data.job));
+    setJdFilename(null);
+    return data.job;
+  }
+
   async function saveCv() {
     if (!trimmedUserId || !cvTitle.trim() || cvDraft.trim().length < 20) {
       setCvError("请先填写完整的简历内容");
@@ -993,6 +1006,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
       onOpenWizard={openWizard}
       onProfileCompletionSubmit={submitCompletionAnswers}
       onPreviewProfile={previewProfileFromDraft}
+      onSaveEmployerGeneratedJob={saveEmployerGeneratedJob}
       onResetCvUpload={() => {
         setCvFilename(null);
         setCvTitle("我的简历");
@@ -1213,6 +1227,236 @@ function buildTextFilterOptions(values: string[]) {
   );
 }
 
+function splitEmployerInput(value: string) {
+  return value
+    .split(/[、,，;；\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function normalizeEmployerText(value: string, fallback: string) {
+  return value.trim() || fallback;
+}
+
+function inferEmployerCapabilitySet(draft: EmployerJdDraft) {
+  const source = [
+    draft.roleTitle,
+    draft.hiringGoal,
+    draft.businessContext,
+    draft.keyOutcomes
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  if (/销售|商务|渠道|客户|增长|sale|bd|channel|growth|account/.test(source)) {
+    return {
+      core: ["客户需求判断", "复杂沟通与推进", "商机转化", "资源协调"],
+      transferable: ["从陌生行业快速理解客户决策链", "把成熟渠道打法迁移到新业务场景", "用数据复盘增长动作"],
+      responsibilities: ["设计并推进目标客户或渠道拓展计划", "沉淀客户分层、线索跟进和成交复盘机制"],
+      questions: ["请讲一次你从 0 到 1 打开新客户或新渠道的经历。你如何判断优先级？"],
+      risks: ["只看原行业资源，忽略其学习新产品和理解新客户的能力"]
+    };
+  }
+
+  if (/运营|交付|项目|供应链|流程|operation|delivery|project|supply/.test(source)) {
+    return {
+      core: ["流程拆解", "项目推进", "跨部门协作", "问题闭环"],
+      transferable: ["把高标准执行习惯迁移到新行业", "在信息不完整时建立协作节奏", "用指标识别流程瓶颈"],
+      responsibilities: ["搭建关键业务流程和协作机制", "跟踪项目节点、风险和交付质量"],
+      questions: ["请描述一次你接手混乱流程并把它稳定下来的经历。你先改了什么？"],
+      risks: ["过度要求行业经验，反而忽略候选人的流程化和推进能力"]
+    };
+  }
+
+  if (/产品|技术|数据|系统|ai|software|data|product|tech/.test(source)) {
+    return {
+      core: ["需求抽象", "技术与业务翻译", "数据判断", "方案落地"],
+      transferable: ["把用户问题转化为可执行需求", "在不同业务语境中识别共性问题", "用实验验证方案价值"],
+      responsibilities: ["梳理业务需求并推动产品、数据或系统方案落地", "建立效果指标并持续优化关键功能或流程"],
+      questions: ["请讲一个你把业务问题转成产品或数据方案的案例。你如何证明方案有效？"],
+      risks: ["只筛工具栈关键词，忽略候选人是否能真正理解业务目标"]
+    };
+  }
+
+  if (/管理|负责人|总监|搭建|团队|manager|lead|director|head/.test(source)) {
+    return {
+      core: ["目标拆解", "团队搭建", "经营判断", "组织协同"],
+      transferable: ["把成熟管理方法迁移到新的组织阶段", "识别不同业务模型下的关键约束", "建立可复制的人才和流程机制"],
+      responsibilities: ["制定团队目标、组织分工和阶段性里程碑", "建立招聘、培养、复盘和绩效管理机制"],
+      questions: ["请讲一次你搭建或重组团队的经历。你如何设定前三个月目标？"],
+      risks: ["只看头衔大小，忽略候选人是否亲自做过组织从 0 到 1"]
+    };
+  }
+
+  return {
+    core: ["业务理解", "学习迁移", "沟通协作", "结果交付"],
+    transferable: ["快速学习新行业规则", "把过往方法论迁移到当前业务", "围绕目标主动补齐信息"],
+    responsibilities: ["围绕业务目标拆解工作计划并推进落地", "与相关团队协作，持续复盘问题和改进动作"],
+    questions: ["请讲一次你进入陌生领域并快速做出结果的经历。你如何学习和判断？"],
+    risks: ["把行业背景当作唯一门槛，导致错过具备迁移能力的人"]
+  };
+}
+
+function buildEmployerJdResult(draft: EmployerJdDraft): EmployerJdResult {
+  const roleTitle = normalizeEmployerText(draft.roleTitle, "跨行业招聘岗位");
+  const companyName = normalizeEmployerText(draft.companyName, "公司");
+  const businessContext = normalizeEmployerText(draft.businessContext, "当前业务正在寻找新的增长或组织能力");
+  const hiringGoal = normalizeEmployerText(draft.hiringGoal, "补齐关键岗位能力，并推动业务结果落地");
+  const currentIndustry = normalizeEmployerText(draft.currentIndustry, "当前行业");
+  const seniority = normalizeEmployerText(draft.seniority, "中高级");
+  const keyOutcomes = splitEmployerInput(draft.keyOutcomes);
+  const targetSources = splitEmployerInput(draft.targetSources);
+  const capabilitySet = inferEmployerCapabilitySet(draft);
+  const sourceText = targetSources.length ? targetSources.join("、") : "相邻行业或方法论成熟的行业";
+  const outcomeList = keyOutcomes.length
+    ? keyOutcomes.slice(0, 4)
+    : ["完成岗位关键目标拆解", "建立可复用的工作机制", "推动阶段性业务结果"];
+  const titleBase = roleTitle.replace(/负责人|经理|专家|主管|总监/g, "").trim() || roleTitle;
+  const suggestedTitles = Array.from(
+    new Set([
+      roleTitle,
+      `${titleBase}负责人`,
+      `${titleBase}增长经理`,
+      `${titleBase}解决方案顾问`
+    ])
+  ).slice(0, 4);
+  const competencies = Array.from(new Set([...capabilitySet.core, "行业学习能力"])).slice(0, 5);
+  const transferableAbilities = Array.from(
+    new Set([
+      ...capabilitySet.transferable,
+      `能把 ${sourceText} 的成熟经验转化为 ${currentIndustry} 的可执行动作`
+    ])
+  ).slice(0, 4);
+  const mustHaves = [
+    `有与“${hiringGoal}”相关的真实项目或业务结果`,
+    "能清楚说明过往方法如何迁移到新行业",
+    ...competencies.slice(0, 3).map((item) => `具备${item}`)
+  ].slice(0, 5);
+  const niceToHaves = [
+    `来自 ${sourceText} 背景`,
+    `理解 ${currentIndustry} 的客户、渠道或业务链条`,
+    "有从 0 到 1 搭建机制或进入陌生业务的经验"
+  ];
+  const responsibilities = [
+    `结合 ${companyName} 的业务现状，拆解“${hiringGoal}”的阶段目标和行动计划`,
+    ...capabilitySet.responsibilities,
+    ...outcomeList.map((item) => `对“${item}”进行过程跟踪、复盘和优化`)
+  ].slice(0, 6);
+  const interviewQuestions = [
+    ...capabilitySet.questions,
+    `如果你来自 ${sourceText}，你会如何在前 30 天理解 ${currentIndustry} 的业务规则？`,
+    `请举例说明你过去最能证明“${competencies[0]}”的项目。结果如何衡量？`,
+    "如果入职后三个月结果不达预期，你会如何定位问题并调整计划？"
+  ];
+  const riskChecks = Array.from(
+    new Set([
+      ...capabilitySet.risks,
+      "需要验证候选人是否真的愿意学习新行业，而不是只复制旧经验",
+      "区分“行业知识可培养”和“岗位核心能力必须已有”"
+    ])
+  );
+  const positioning = `${companyName} 需要一位${seniority}的 ${roleTitle}，在 ${businessContext} 的背景下，重点负责 ${hiringGoal}。这个岗位欢迎来自 ${sourceText} 的跨行业候选人，但会重点考察可迁移能力、学习速度和结果闭环能力。`;
+  const fullText = [
+    `职位名称：${roleTitle}`,
+    `公司 / 业务背景：${businessContext}`,
+    `岗位定位：${positioning}`,
+    "岗位职责：",
+    ...responsibilities.map((item, index) => `${index + 1}. ${item}`),
+    "任职要求：",
+    ...mustHaves.map((item, index) => `${index + 1}. ${item}`),
+    "加分项：",
+    ...niceToHaves.map((item, index) => `${index + 1}. ${item}`),
+    "跨行业候选人说明：",
+    `我们欢迎来自 ${sourceText} 的候选人。相比单一行业经验，我们更看重候选人是否能理解业务目标、迁移过往方法，并在新场景中快速验证和迭代。`,
+    "面试重点：",
+    ...interviewQuestions.map((item, index) => `${index + 1}. ${item}`)
+  ].join("\n");
+
+  return {
+    title: roleTitle,
+    suggestedTitles,
+    positioning,
+    competencies,
+    transferableAbilities,
+    mustHaves,
+    niceToHaves,
+    responsibilities,
+    interviewQuestions,
+    riskChecks,
+    fullText
+  };
+}
+
+const employerBusinessContextOptions = [
+  {
+    label: "传统业务转型增长",
+    value: "传统业务正在做数字化、渠道或增长转型，需要引入外部成熟打法。"
+  },
+  {
+    label: "从 0 到 1 搭建新业务",
+    value: "公司正在启动新业务，需要有人从 0 到 1 搭建流程、客户和团队机制。"
+  },
+  {
+    label: "团队执行不稳定",
+    value: "现有团队已经有方向，但缺少稳定执行、过程管理和结果复盘能力。"
+  },
+  {
+    label: "进入新市场 / 新渠道",
+    value: "公司准备进入新的市场或渠道，需要候选人带来可迁移的市场进入经验。"
+  },
+  {
+    label: "管理升级",
+    value: "业务规模扩大后，原有管理方式不够系统，需要补齐组织和管理能力。"
+  }
+];
+
+const employerRoleOptions = [
+  "渠道增长负责人",
+  "大客户销售负责人",
+  "业务运营负责人",
+  "项目交付经理",
+  "产品 / 解决方案经理",
+  "数字化转型负责人",
+  "区域业务负责人",
+  "团队管理负责人"
+];
+
+const employerIndustryOptions = [
+  "制造业",
+  "新能源",
+  "教育培训",
+  "跨境电商",
+  "本地生活服务",
+  "医疗健康",
+  "连锁零售",
+  "企业服务"
+];
+
+const employerSourceIndustryOptions = [
+  "SaaS、咨询、工业服务",
+  "快消、连锁零售、本地生活",
+  "互联网运营、平台业务、跨境电商",
+  "金融、支付、企业服务",
+  "制造、供应链、项目交付",
+  "教育、服务业、客户成功"
+];
+
+const employerHiringGoalOptions = [
+  "搭建从线索获取到客户成交的流程，并形成可复制的增长打法",
+  "把现有业务流程标准化，提升交付质量、响应速度和团队协作效率",
+  "完成新市场进入策略，建立目标客户、渠道伙伴和阶段性增长指标",
+  "把业务需求转化为产品、系统或数据方案，并推动跨部门落地",
+  "搭建团队目标、分工、复盘和绩效机制，让业务从个人驱动变成组织驱动"
+];
+
+const employerOutcomeOptions = [
+  "完成目标客户分层；跑通 20 个有效线索；建立渠道复盘机制",
+  "梳理核心流程；明确负责人和节点；把关键指标纳入周/月度复盘",
+  "完成新市场调研；确定首批渠道或客户名单；输出 90 天行动计划",
+  "完成需求地图；上线或试运行关键方案；用数据验证业务效果",
+  "完成团队分工；建立招聘和培养标准；形成可执行的目标管理节奏"
+];
+
 function JobFilterSelect({
   label,
   value,
@@ -1258,6 +1502,33 @@ type JobFilterValues = {
   industry: string;
   jobType: string;
   workMode: string;
+};
+
+type WorkspaceTab = "jobs" | "profile" | "employerJd";
+
+type EmployerJdDraft = {
+  companyName: string;
+  businessContext: string;
+  roleTitle: string;
+  hiringGoal: string;
+  currentIndustry: string;
+  targetSources: string;
+  seniority: string;
+  keyOutcomes: string;
+};
+
+type EmployerJdResult = {
+  title: string;
+  suggestedTitles: string[];
+  positioning: string;
+  competencies: string[];
+  transferableAbilities: string[];
+  mustHaves: string[];
+  niceToHaves: string[];
+  responsibilities: string[];
+  interviewQuestions: string[];
+  riskChecks: string[];
+  fullText: string;
 };
 
 const emptyJobFilters: JobFilterValues = {
@@ -1519,6 +1790,7 @@ type PrepareWizardProps = {
   onResetCvUpload: () => void;
   onRestore: (sessionId: string) => Promise<void>;
   onSaveCv: () => Promise<boolean>;
+  onSaveEmployerGeneratedJob: (title: string, description: string) => Promise<RecruitmentJob>;
   onSelectApplicationMaterial: (material: ApplicationMaterial | null) => void;
   onSelectCv: (value: string) => void;
   onSelectFitEvaluation: (evaluation: JobFitEvaluation | null) => void;
@@ -1615,6 +1887,7 @@ function PrepareWizard({
   onResetCvUpload,
   onRestore,
   onSaveCv,
+  onSaveEmployerGeneratedJob,
   onSelectCv,
   onSelectApplicationMaterial,
   onSelectFitEvaluation,
@@ -1677,7 +1950,7 @@ function PrepareWizard({
   const [jobAnalysisRefreshKey, setJobAnalysisRefreshKey] = useState(0);
   const [jobDetailId, setJobDetailId] = useState("");
   const [showInterviewSetup, setShowInterviewSetup] = useState(false);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"jobs" | "profile">("jobs");
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<WorkspaceTab>("jobs");
   const isEnglish = language === "en";
 
   useEffect(() => {
@@ -2464,6 +2737,12 @@ function PrepareWizard({
         />
       </section>
         </>
+      ) : activeWorkspaceTab === "employerJd" ? (
+        <EmployerJdBuilder
+          language={language}
+          onSaveGeneratedJob={onSaveEmployerGeneratedJob}
+          onOpenJobs={() => setActiveWorkspaceTab("jobs")}
+        />
       ) : (
         <>
 
@@ -2630,32 +2909,45 @@ function PrepareWizard({
       )}
 
       <nav className="safe-bottom sticky bottom-0 z-40 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-2 backdrop-blur">
-        <div className="grid grid-cols-2 gap-2 rounded-[14px] bg-[#eef3f8] p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-[14px] bg-[#eef3f8] p-1">
           <button
             type="button"
             aria-pressed={activeWorkspaceTab === "jobs"}
             onClick={() => setActiveWorkspaceTab("jobs")}
-            className={`flex h-11 items-center justify-center gap-2 rounded-[11px] text-sm font-semibold transition ${
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-[11px] text-[12px] font-semibold transition ${
               activeWorkspaceTab === "jobs"
                 ? "bg-white text-brand shadow-soft"
                 : "text-[#60718a]"
             }`}
           >
-            <BriefcaseBusiness size={17} />
-            {isEnglish ? "Jobs" : "工作列表"}
+            <BriefcaseBusiness size={16} />
+            {isEnglish ? "Jobs" : "岗位"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeWorkspaceTab === "employerJd"}
+            onClick={() => setActiveWorkspaceTab("employerJd")}
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-[11px] text-[12px] font-semibold transition ${
+              activeWorkspaceTab === "employerJd"
+                ? "bg-white text-brand shadow-soft"
+                : "text-[#60718a]"
+            }`}
+          >
+            <FileText size={16} />
+            {isEnglish ? "JD" : "写 JD"}
           </button>
           <button
             type="button"
             aria-pressed={activeWorkspaceTab === "profile"}
             onClick={() => setActiveWorkspaceTab("profile")}
-            className={`flex h-11 items-center justify-center gap-2 rounded-[11px] text-sm font-semibold transition ${
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-[11px] text-[12px] font-semibold transition ${
               activeWorkspaceTab === "profile"
                 ? "bg-white text-brand shadow-soft"
                 : "text-[#60718a]"
             }`}
           >
-            <UserRound size={17} />
-            {isEnglish ? "Profile" : "个人页面"}
+            <UserRound size={16} />
+            {isEnglish ? "Profile" : "个人"}
           </button>
         </div>
       </nav>
@@ -4337,6 +4629,756 @@ function PageHeading({
         <h1 className="text-[17px] font-semibold text-ink">{title}</h1>
       </div>
       <p className="mt-2 text-[13px] leading-6 text-muted">{description}</p>
+    </div>
+  );
+}
+
+function EmployerJdBuilder({
+  language,
+  onSaveGeneratedJob,
+  onOpenJobs
+}: {
+  language: "zh" | "en";
+  onSaveGeneratedJob: (title: string, description: string) => Promise<RecruitmentJob>;
+  onOpenJobs: () => void;
+}) {
+  const isEnglish = language === "en";
+  const [draft, setDraft] = useState<EmployerJdDraft>({
+    companyName: "",
+    businessContext: "",
+    roleTitle: "",
+    hiringGoal: "",
+    currentIndustry: "",
+    targetSources: "",
+    seniority: "中高级",
+    keyOutcomes: ""
+  });
+  const [result, setResult] = useState<EmployerJdResult | null>(null);
+  const [jdProfile, setJdProfile] = useState<JobDescriptionProfile | null>(null);
+  const [profileStatus, setProfileStatus] = useState<"idle" | "loading" | "ready" | "error">(
+    "idle"
+  );
+  const [profileError, setProfileError] = useState("");
+  const [savedJobId, setSavedJobId] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [mode, setMode] = useState<"guided" | "existing">("guided");
+  const [existingJdText, setExistingJdText] = useState("");
+  const [existingRoleTitle, setExistingRoleTitle] = useState("");
+  const [existingCompanyName, setExistingCompanyName] = useState("");
+  const [existingFileName, setExistingFileName] = useState("");
+  const [existingJdError, setExistingJdError] = useState("");
+  const canGenerate =
+    draft.hiringGoal.trim().length >= 6 &&
+    (draft.roleTitle.trim().length >= 2 || draft.businessContext.trim().length >= 6);
+  const canAnalyzeExistingJd = existingJdText.trim().length >= 20;
+
+  function updateDraft(field: keyof EmployerJdDraft, value: string) {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setSaveMessage("");
+    setProfileError("");
+  }
+
+  function changeMode(nextMode: "guided" | "existing") {
+    setMode(nextMode);
+    setSaveMessage("");
+    setProfileError("");
+    setExistingJdError("");
+  }
+
+  function generateJd() {
+    if (!canGenerate) return;
+    const nextResult = buildEmployerJdResult(draft);
+    setResult(nextResult);
+    setJdProfile(null);
+    setProfileStatus("idle");
+    setSavedJobId("");
+    setCopied(false);
+    setSaveMessage("");
+  }
+
+  async function copyGeneratedJd() {
+    if (!result) return;
+    await navigator.clipboard.writeText(result.fullText);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
+
+  async function generateJdProfile(jobId = savedJobId, persist = Boolean(savedJobId)) {
+    if (!result) return null;
+    setProfileStatus("loading");
+    setProfileError("");
+    try {
+      const response = await analyzeJobDescription({
+        job_description: result.fullText,
+        role_title: result.title,
+        company_name: draft.companyName.trim() || null,
+        level: draft.seniority || null,
+        job_id: jobId || null,
+        persist,
+        force_refresh: Boolean(jobId)
+      });
+      const nextProfile = response.profile || null;
+      setJdProfile(nextProfile);
+      setProfileStatus("ready");
+      return nextProfile;
+    } catch (error) {
+      setProfileStatus("error");
+      setProfileError(error instanceof Error ? error.message : "JD Profile 生成失败");
+      return null;
+    }
+  }
+
+  async function saveGeneratedJd() {
+    if (!result) return;
+    setSaving(true);
+    setSaveMessage("");
+    try {
+      const job = await onSaveGeneratedJob(result.title, result.fullText);
+      setSavedJobId(job.id);
+      await generateJdProfile(job.id, true);
+      setSaveMessage(isEnglish ? "Saved with JD profile." : "已保存岗位，并生成 JD Profile。");
+    } catch (error) {
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : isEnglish
+            ? "Could not save this JD."
+            : "暂时无法保存这个 JD。"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleExistingJdUpload(file: File | undefined) {
+    if (!file) return;
+    setExistingJdError("");
+    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
+      setExistingJdError("当前直接分析支持 TXT / Markdown 文本文件；PDF 或 Word 需要先接入文件解析。");
+      return;
+    }
+    try {
+      const content = await file.text();
+      if (content.trim().length < 20) {
+        setExistingJdError("文件内容太少，请上传完整 JD。");
+        return;
+      }
+      setExistingFileName(file.name);
+      setExistingJdText(content);
+      if (!existingRoleTitle.trim()) {
+        setExistingRoleTitle(file.name.replace(/\.[^.]+$/, ""));
+      }
+      setJdProfile(null);
+      setSavedJobId("");
+      setSaveMessage("");
+    } catch {
+      setExistingJdError("暂时无法读取这个文件，请重新上传。");
+    }
+  }
+
+  async function analyzeExistingJd(jobId = savedJobId, persist = Boolean(savedJobId)) {
+    const jobDescription = existingJdText.trim();
+    if (jobDescription.length < 20) {
+      setExistingJdError("请先粘贴或上传完整 JD。");
+      return null;
+    }
+    setProfileStatus("loading");
+    setProfileError("");
+    setExistingJdError("");
+    try {
+      const response = await analyzeJobDescription({
+        job_description: jobDescription,
+        role_title: existingRoleTitle.trim() || null,
+        company_name: existingCompanyName.trim() || null,
+        level: null,
+        job_id: jobId || null,
+        persist,
+        force_refresh: Boolean(jobId)
+      });
+      const nextProfile = response.profile || null;
+      setJdProfile(nextProfile);
+      setProfileStatus("ready");
+      return nextProfile;
+    } catch (error) {
+      setProfileStatus("error");
+      setProfileError(error instanceof Error ? error.message : "JD Profile 生成失败");
+      return null;
+    }
+  }
+
+  async function saveExistingJd() {
+    const jobDescription = existingJdText.trim();
+    if (jobDescription.length < 20) {
+      setExistingJdError("请先粘贴或上传完整 JD。");
+      return;
+    }
+    setSaving(true);
+    setSaveMessage("");
+    try {
+      const title =
+        existingRoleTitle.trim() ||
+        jdProfile?.role_title ||
+        jdProfile?.analysis.role_title ||
+        "自定义岗位";
+      const job = await onSaveGeneratedJob(title, jobDescription);
+      setSavedJobId(job.id);
+      await analyzeExistingJd(job.id, true);
+      setSaveMessage("已保存岗位，并生成 JD Profile。");
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "暂时无法保存这个 JD。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <section className={`${surfaceCardClass} mt-4`}>
+        <SectionTitle
+          icon={<Sparkles size={18} />}
+          title={isEnglish ? "Employer JD builder" : "企业主 JD 生成"}
+          description={
+            isEnglish
+              ? "Clarify the hiring goal, then turn cross-industry requirements into a usable JD."
+              : "先澄清招聘目标，再把跨行业招聘要求整理成可发布、可筛选的 JD。"
+          }
+        />
+
+        <div className="mt-4 grid grid-cols-2 gap-1 rounded-[14px] bg-[#eef3f8] p-1">
+          <button
+            type="button"
+            aria-pressed={mode === "guided"}
+            onClick={() => changeMode("guided")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              mode === "guided" ? "bg-white text-brand shadow-soft" : "text-[#60718a]"
+            }`}
+          >
+            <Sparkles size={15} />
+            引导生成
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "existing"}
+            onClick={() => changeMode("existing")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              mode === "existing" ? "bg-white text-brand shadow-soft" : "text-[#60718a]"
+            }`}
+          >
+            <Clipboard size={15} />
+            已有 JD
+          </button>
+        </div>
+
+        {mode === "guided" ? (
+          <>
+        <label className="mt-4 block">
+          <span className="text-xs font-semibold text-[#60718a]">
+            {isEnglish ? "Company name" : "公司名称（可选）"}
+          </span>
+          <input
+            value={draft.companyName}
+            onChange={(event) => updateDraft("companyName", event.target.value)}
+            placeholder="例如：某制造科技公司"
+            className={`${fieldClass} mt-2 h-11 py-0`}
+          />
+        </label>
+
+        <div className="mt-4 grid gap-3">
+          <EmployerSelect
+            label={isEnglish ? "Business scenario" : "业务场景"}
+            value={draft.businessContext}
+            placeholder="选择当前招聘背景"
+            options={employerBusinessContextOptions}
+            onChange={(value) => updateDraft("businessContext", value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <EmployerSelect
+              label={isEnglish ? "Role direction" : "岗位方向"}
+              value={draft.roleTitle}
+              placeholder="选择岗位"
+              options={employerRoleOptions.map((value) => ({ label: value, value }))}
+              onChange={(value) => updateDraft("roleTitle", value)}
+            />
+            <EmployerSelect
+              label={isEnglish ? "Seniority" : "级别"}
+              value={draft.seniority}
+              placeholder="选择级别"
+              options={["中高级", "负责人", "专家", "高管"].map((value) => ({
+                label: value,
+                value
+              }))}
+              onChange={(value) => updateDraft("seniority", value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <EmployerSelect
+              label={isEnglish ? "Current industry" : "当前行业"}
+              value={draft.currentIndustry}
+              placeholder="选择行业"
+              options={employerIndustryOptions.map((value) => ({ label: value, value }))}
+              onChange={(value) => updateDraft("currentIndustry", value)}
+            />
+            <EmployerSelect
+              label={isEnglish ? "Source industries" : "候选人来源"}
+              value={draft.targetSources}
+              placeholder="选择来源"
+              options={employerSourceIndustryOptions.map((value) => ({ label: value, value }))}
+              onChange={(value) => updateDraft("targetSources", value)}
+            />
+          </div>
+          <EmployerSelect
+            label={isEnglish ? "Hiring goal" : "招聘目标"}
+            value={draft.hiringGoal}
+            placeholder="选择这个人要解决的问题"
+            options={employerHiringGoalOptions.map((value) => ({ label: value, value }))}
+            onChange={(value) => updateDraft("hiringGoal", value)}
+          />
+          <EmployerSelect
+            label={isEnglish ? "Expected outcomes" : "阶段结果"}
+            value={draft.keyOutcomes}
+            placeholder="选择 3-6 个月要看到的结果"
+            options={employerOutcomeOptions.map((value) => ({ label: value, value }))}
+            onChange={(value) => updateDraft("keyOutcomes", value)}
+          />
+        </div>
+
+        <button
+          type="button"
+          disabled={!canGenerate}
+          onClick={generateJd}
+          className={`${primaryButtonClass} mt-4 flex h-12 w-full items-center justify-center gap-2 px-4`}
+        >
+          <Sparkles size={17} />
+          {isEnglish ? "Generate JD" : "生成 JD 和能力模型"}
+        </button>
+          </>
+        ) : (
+          <ExistingJdAnalyzer
+            roleTitle={existingRoleTitle}
+            companyName={existingCompanyName}
+            jdText={existingJdText}
+            fileName={existingFileName}
+            error={existingJdError}
+            profileStatus={profileStatus}
+            saving={saving}
+            savedJobId={savedJobId}
+            canAnalyze={canAnalyzeExistingJd}
+            saveMessage={saveMessage}
+            profileError={profileError}
+            onRoleTitleChange={setExistingRoleTitle}
+            onCompanyNameChange={setExistingCompanyName}
+            onJdTextChange={(value) => {
+              setExistingJdText(value);
+              setExistingJdError("");
+              setSaveMessage("");
+              setSavedJobId("");
+              setJdProfile(null);
+            }}
+            onUpload={handleExistingJdUpload}
+            onAnalyze={() => void analyzeExistingJd("", false)}
+            onSave={() => void saveExistingJd()}
+          />
+        )}
+      </section>
+
+      {mode === "existing" && jdProfile ? (
+        <EmployerJdProfilePanel profile={jdProfile} language={language} />
+      ) : null}
+
+      {mode === "guided" ? (
+        result ? (
+        <>
+          <section className={`${surfaceCardClass} mt-4`}>
+            <SectionTitle
+              icon={<Target size={18} />}
+              title={isEnglish ? "Role positioning" : "岗位定位"}
+              description={result.positioning}
+            />
+            <div className="mt-4 flex flex-wrap gap-2">
+              {result.suggestedTitles.map((title) => (
+                <button
+                  key={title}
+                  type="button"
+                  onClick={() => updateDraft("roleTitle", title)}
+                  className="rounded-full border border-[#dce5f1] bg-[#f8fbff] px-3 py-1.5 text-[12px] font-semibold text-[#526985]"
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className={`${surfaceCardClass} mt-4`}>
+            <SectionTitle
+              icon={<ShieldCheck size={18} />}
+              title={isEnglish ? "Competency model" : "能力模型"}
+              description={
+                isEnglish
+                  ? "Separate must-have capability from learnable industry knowledge."
+                  : "把必须已有的核心能力，和可入职后补齐的行业知识分开。"
+              }
+            />
+            <div className="mt-4 grid gap-3">
+              <EmployerInsightList title="核心能力" items={result.competencies} />
+              <EmployerInsightList title="可迁移能力" items={result.transferableAbilities} />
+              <EmployerInsightList title="任职要求" items={result.mustHaves} />
+              <EmployerInsightList title="加分项" items={result.niceToHaves} />
+            </div>
+          </section>
+
+          <section className={`${surfaceCardClass} mt-4`}>
+            <div className="flex items-start justify-between gap-3">
+              <SectionTitle
+                icon={<FileText size={18} />}
+                title={isEnglish ? "Generated JD" : "生成的 JD"}
+                description={
+                  isEnglish
+                    ? "Ready for posting or further editing."
+                    : "可以直接复制发布，也可以保存到岗位列表继续用于匹配和模拟面试。"
+                }
+              />
+              <button
+                type="button"
+                onClick={() => void copyGeneratedJd()}
+                aria-label={isEnglish ? "Copy JD" : "复制 JD"}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border border-[#dce5f1] bg-white text-brand"
+              >
+                {copied ? <CheckCircle2 size={17} /> : <Clipboard size={17} />}
+              </button>
+            </div>
+            <pre className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap rounded-[12px] border border-[#e2e9f3] bg-[#f8fbff] p-3 text-[12px] leading-5 text-[#405773]">
+              {result.fullText}
+            </pre>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={profileStatus === "loading"}
+                onClick={() => void generateJdProfile("", false)}
+                className={`${outlineActionClass} flex h-11 items-center justify-center gap-2 px-3`}
+              >
+                <BrainCircuit size={16} />
+                {profileStatus === "loading" ? "分析中..." : "生成 Profile"}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void saveGeneratedJd()}
+                className={`${secondaryButtonClass} flex h-11 items-center justify-center gap-2 px-3`}
+              >
+                <Save size={16} />
+                {saving ? "保存中..." : savedJobId ? "已保存" : "保存并持久化"}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenJobs}
+                className={`${outlineActionClass} col-span-2 h-11 px-3`}
+              >
+                查看岗位列表
+              </button>
+            </div>
+            {saveMessage ? (
+              <p className="mt-2 text-xs leading-5 text-[#60718a]">{saveMessage}</p>
+            ) : null}
+            {profileError ? (
+              <p className="mt-2 text-xs leading-5 text-[#c53d52]">{profileError}</p>
+            ) : null}
+          </section>
+
+          {jdProfile ? <EmployerJdProfilePanel profile={jdProfile} language={language} /> : null}
+
+          <section className={`${surfaceCardClass} mt-4`}>
+            <SectionTitle
+              icon={<UsersRound size={18} />}
+              title={isEnglish ? "Interview validation" : "面试验证重点"}
+              description={
+                isEnglish
+                  ? "Questions and risk checks for cross-industry hiring."
+                  : "用于判断候选人是不是真的能把旧经验迁移到新业务。"
+              }
+            />
+            <div className="mt-4 grid gap-3">
+              <EmployerInsightList title="结构化问题" items={result.interviewQuestions} />
+              <EmployerInsightList title="风险提醒" items={result.riskChecks} />
+            </div>
+          </section>
+        </>
+      ) : (
+        <section className="mt-4 rounded-[14px] border border-dashed border-[#c9d7eb] bg-[#f8fbff] px-4 py-5 text-center">
+          <BriefcaseBusiness className="mx-auto text-brand" size={24} />
+          <p className="mt-3 text-sm font-semibold text-ink">
+            {isEnglish ? "Start from the business problem" : "从业务问题开始写"}
+          </p>
+          <p className="mt-2 text-xs leading-5 text-[#60718a]">
+            {isEnglish
+              ? "The JD will focus on transferable capability, not just industry keywords."
+              : "这里生成的 JD 会重点写清楚可迁移能力，而不是只堆行业关键词。"}
+          </p>
+        </section>
+        )
+      ) : null}
+    </>
+  );
+}
+
+function ExistingJdAnalyzer({
+  roleTitle,
+  companyName,
+  jdText,
+  fileName,
+  error,
+  profileStatus,
+  saving,
+  savedJobId,
+  canAnalyze,
+  saveMessage,
+  profileError,
+  onRoleTitleChange,
+  onCompanyNameChange,
+  onJdTextChange,
+  onUpload,
+  onAnalyze,
+  onSave
+}: {
+  roleTitle: string;
+  companyName: string;
+  jdText: string;
+  fileName: string;
+  error: string;
+  profileStatus: "idle" | "loading" | "ready" | "error";
+  saving: boolean;
+  savedJobId: string;
+  canAnalyze: boolean;
+  saveMessage: string;
+  profileError: string;
+  onRoleTitleChange: (value: string) => void;
+  onCompanyNameChange: (value: string) => void;
+  onJdTextChange: (value: string) => void;
+  onUpload: (file: File | undefined) => Promise<void>;
+  onAnalyze: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="mt-4">
+      <div className="rounded-[12px] border border-[#dce5f1] bg-[#f8fbff] px-3 py-3 text-[12px] leading-5 text-[#60718a]">
+        已经会写 JD 的用户，可以直接粘贴完整岗位描述，或上传 TXT / Markdown 文本文件，然后让后端生成 JD Profile。
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="text-xs font-semibold text-[#60718a]">岗位名称（可选）</span>
+          <input
+            value={roleTitle}
+            onChange={(event) => onRoleTitleChange(event.target.value)}
+            placeholder="例如：销售经理"
+            className={`${fieldClass} mt-2 h-11 py-0`}
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs font-semibold text-[#60718a]">公司名称（可选）</span>
+          <input
+            value={companyName}
+            onChange={(event) => onCompanyNameChange(event.target.value)}
+            placeholder="例如：某科技公司"
+            className={`${fieldClass} mt-2 h-11 py-0`}
+          />
+        </label>
+      </div>
+
+      <label className="mt-4 block">
+        <span className="text-xs font-semibold text-[#60718a]">粘贴已有 JD</span>
+        <textarea
+          value={jdText}
+          onChange={(event) => onJdTextChange(event.target.value)}
+          rows={8}
+          placeholder="直接粘贴完整 JD：岗位概述、职责、要求、加分项等"
+          className={`${textAreaClass} mt-2 min-h-48 resize-none`}
+        />
+      </label>
+
+      <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-dashed border-[#b9cce8] bg-white px-4 py-3">
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#eef6ff] text-brand">
+            <Upload size={17} />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-ink">
+              {fileName || "上传 JD 文本文件"}
+            </span>
+            <span className="mt-0.5 block text-xs text-[#71819a]">TXT / Markdown</span>
+          </span>
+        </span>
+        <span className="shrink-0 text-xs font-semibold text-brand">选择文件</span>
+        <input
+          type="file"
+          accept=".txt,.md,.markdown,text/plain,text/markdown"
+          className="hidden"
+          onChange={(event) => {
+            void onUpload(event.currentTarget.files?.[0]);
+            event.currentTarget.value = "";
+          }}
+        />
+      </label>
+
+      {error || profileError ? (
+        <p className="mt-2 text-xs leading-5 text-[#c53d52]">{error || profileError}</p>
+      ) : null}
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={!canAnalyze || profileStatus === "loading"}
+          onClick={onAnalyze}
+          className={`${primaryButtonClass} flex h-12 items-center justify-center gap-2 px-3`}
+        >
+          <BrainCircuit size={16} />
+          {profileStatus === "loading" ? "分析中..." : "分析 JD Profile"}
+        </button>
+        <button
+          type="button"
+          disabled={!canAnalyze || saving}
+          onClick={onSave}
+          className={`${secondaryButtonClass} flex h-12 items-center justify-center gap-2 px-3`}
+        >
+          <Save size={16} />
+          {saving ? "保存中..." : savedJobId ? "已保存" : "保存并持久化"}
+        </button>
+      </div>
+
+      {saveMessage ? (
+        <p className="mt-2 text-xs leading-5 text-[#60718a]">{saveMessage}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function EmployerSelect({
+  label,
+  value,
+  placeholder,
+  options,
+  onChange
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  options: Array<{ label: string; value: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold text-[#60718a]">{label}</span>
+      <span className="relative mt-2 block">
+        <select
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-11 w-full appearance-none rounded-[12px] border border-line bg-white pl-3 pr-9 text-[13px] font-semibold text-ink outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/10"
+        >
+          <option value="">{placeholder}</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#71819a]"
+          size={16}
+        />
+      </span>
+    </label>
+  );
+}
+
+function EmployerJdProfilePanel({
+  profile,
+  language
+}: {
+  profile: JobDescriptionProfile;
+  language: "zh" | "en";
+}) {
+  const isEnglish = language === "en";
+  const analysis = profile.analysis;
+  const profileSummary = [
+    localizeCoreFunction(analysis.core_function, language),
+    localizeSeniority(analysis.seniority || analysis.level, language),
+    localizeJobType(analysis.employment_type, language),
+    analysis.location
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const responsibilityItems = analysis.responsibilities.slice(0, 4);
+  const requirementItems = analysis.requirements.slice(0, 6).map((item) => {
+    const tags = [item.category, item.priority].filter(Boolean).join(" · ");
+    return tags ? `${item.name}（${tags}）` : item.name;
+  });
+  const keywordItems = analysis.compound_terms.slice(0, 8);
+
+  return (
+    <section className={`${surfaceCardClass} mt-4`}>
+      <SectionTitle
+        icon={<BrainCircuit size={18} />}
+        title={isEnglish ? "JD Profile" : "JD Profile"}
+        description={
+          profileSummary ||
+          (isEnglish
+            ? "Structured profile generated from the JD."
+            : "后端已把这份 JD 解析成结构化岗位画像。")
+        }
+      />
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <MiniStat label={isEnglish ? "Requirements" : "要求"} value={analysis.requirements.length} />
+        <MiniStat label={isEnglish ? "Keywords" : "关键词"} value={analysis.compound_terms.length} />
+      </div>
+      <div className="mt-4 grid gap-3">
+        {responsibilityItems.length ? (
+          <EmployerInsightList
+            title={isEnglish ? "Responsibilities" : "解析职责"}
+            items={responsibilityItems}
+          />
+        ) : null}
+        {requirementItems.length ? (
+          <EmployerInsightList
+            title={isEnglish ? "Requirements" : "解析要求"}
+            items={requirementItems}
+          />
+        ) : null}
+        {keywordItems.length ? (
+          <div className="rounded-[12px] border border-[#e2e9f3] bg-[#f8fbff] p-3">
+            <p className="text-[13px] font-bold text-ink">
+              {isEnglish ? "Profile keywords" : "岗位关键词"}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {keywordItems.map((item) => (
+                <span
+                  key={item}
+                  className="rounded-full border border-[#dce5f1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#526985]"
+                >
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function EmployerInsightList({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="rounded-[12px] border border-[#e2e9f3] bg-[#f8fbff] p-3">
+      <p className="text-[13px] font-bold text-ink">{title}</p>
+      <ul className="mt-2 space-y-1.5">
+        {items.map((item) => (
+          <li key={item} className="flex gap-2 text-[12px] leading-5 text-[#526985]">
+            <CheckCircle2 className="mt-0.5 shrink-0 text-brand" size={14} />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
