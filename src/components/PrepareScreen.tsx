@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
 import {
   AlertTriangle,
@@ -91,6 +92,7 @@ import interviewFeatureIcons from "../assets/interview-feature-icons.png";
 const defaultResume = "";
 
 const userStorageKey = "ai-interview-user-id";
+const defaultProfileStorageKey = "ai-interview-default-profile-id";
 
 function getOrCreateLocalUserId() {
   const storedUserId = window.localStorage.getItem(userStorageKey);
@@ -387,7 +389,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
   const hasSelectedCv = Boolean(selectedCv);
   const hasSelectedJob = Boolean(selectedJob);
   const hasJobDescription = Boolean(jobDescription.trim());
-  const canOpenBoost = hasUserId && hasSelectedCv && hasSelectedJob && hasJobDescription;
+  const canOpenBoost = hasUserId && Boolean(selectedProfile) && hasSelectedJob && hasJobDescription;
   const canStartInterview = canOpenBoost;
   const hasPreparationBoost = Boolean(selectedProfile || fitEvaluation || applicationMaterial);
   const hasSavedProgress = Boolean(
@@ -523,14 +525,21 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
 
       if (profileResult.status === "fulfilled") {
         const nextProfiles = profileResult.value.profiles;
+        const storedDefaultProfileId = window.localStorage.getItem(
+          `${defaultProfileStorageKey}:${trimmedUserId}`
+        );
+        const preferredProfile =
+          nextProfiles.find((item) => item.id === storedDefaultProfileId) ||
+          nextProfiles[0] ||
+          null;
         setProfiles(nextProfiles);
         setSelectedProfileId((current) =>
           nextProfiles.some((item) => item.id === current)
             ? current
-            : nextProfiles[0]?.id || ""
+            : preferredProfile?.id || ""
         );
         setProfile((current) =>
-          nextProfiles.find((item) => item.id === current?.id) || nextProfiles[0] || null
+          nextProfiles.find((item) => item.id === current?.id) || preferredProfile
         );
         setProfileError(null);
       } else {
@@ -649,7 +658,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
     }
   }
 
-  function useProfile(nextProfile: CandidateProfile) {
+  function applyProfile(nextProfile: CandidateProfile) {
     setProfiles((current) => [
       nextProfile,
       ...current.filter((item) => item.id !== nextProfile.id)
@@ -662,6 +671,9 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
     const nextProfile = profiles.find((item) => item.id === profileId) || null;
     setSelectedProfileId(profileId);
     setProfile(nextProfile);
+    if (trimmedUserId && nextProfile) {
+      window.localStorage.setItem(`${defaultProfileStorageKey}:${trimmedUserId}`, profileId);
+    }
     setCompletionDrafts({});
     setFitEvaluation((current) =>
       current && current.profile_id === profileId ? current : null
@@ -680,7 +692,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
     try {
       const data = await generateCandidateProfileFromCv(trimmedUserId, cvId, profileId);
       if (profileRequestRef.current !== requestKey) return;
-      useProfile(data.profile);
+      applyProfile(data.profile);
       setGeneratingProfile(false);
     } catch (error) {
       if (profileRequestRef.current !== requestKey) return;
@@ -760,7 +772,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
         answers,
         selectedProfile.id
       );
-      useProfile(data.profile);
+      applyProfile(data.profile);
       setCompletionDrafts({});
       setSavingCompletion(false);
     } catch (error) {
@@ -770,7 +782,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
   }
 
   async function generateFitEvaluation() {
-    if (!trimmedUserId || !selectedCv || !selectedJob || !selectedProfile) return;
+    if (!trimmedUserId || !selectedJob || !selectedProfile) return;
     setGeneratingFit(true);
     setFitError(null);
     try {
@@ -780,7 +792,7 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
         company_name: null,
         level,
         job_id: selectedJob.id,
-        cv_id: selectedCv.id,
+        cv_id: selectedCv?.id,
         profile_id: selectedProfile.id
       });
       setFitEvaluation(data.evaluation);
@@ -885,16 +897,20 @@ export function PrepareScreen({ language = "zh" }: { language?: "zh" | "en" }) {
   }
 
   function startInterview() {
-    if (!selectedCv || !selectedJob) return;
+    if (!selectedJob || !selectedProfile) return;
+    const jobFitEvaluation =
+      fitEvaluation?.job_id === selectedJob.id
+        ? fitEvaluation
+        : fitHistory.find((evaluation) => evaluation.job_id === selectedJob.id) || null;
     void start({
       user_id: trimmedUserId,
-      cv_id: selectedCv.id,
+      cv_id: selectedCv?.id,
       profile_id: selectedProfile?.id,
       industry_id: selectedJob.industry_id || undefined,
       job_id: selectedJob.id,
-      fit_evaluation_id: fitEvaluation?.id,
+      fit_evaluation_id: jobFitEvaluation?.id,
       job_description: jobDescription,
-      candidate_resume: selectedCv.content,
+      candidate_resume: selectedCv?.content || buildCandidateProfileResume(selectedProfile),
       role_title: roleTitle,
       level,
       interview_stage: interviewStage,
@@ -1608,6 +1624,7 @@ function PrepareWizard({
   onLanguageChange,
   onStyleChange,
   onSubmitCvUpload,
+  onUserIdChange,
   profile,
   profileError,
   profiles,
@@ -1622,6 +1639,7 @@ function PrepareWizard({
   selectedJob,
   selectedJobId,
   selectedProfileId,
+  userId,
   wizardStarted
 }: PrepareWizardProps) {
   const [showHistory, setShowHistory] = useState(false);
@@ -1657,11 +1675,14 @@ function PrepareWizard({
     "idle" | "loading" | "ready" | "error"
   >("idle");
   const [jobAnalysisRefreshKey, setJobAnalysisRefreshKey] = useState(0);
+  const [jobDetailId, setJobDetailId] = useState("");
+  const [showInterviewSetup, setShowInterviewSetup] = useState(false);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"jobs" | "profile">("jobs");
   const isEnglish = language === "en";
 
   useEffect(() => {
     document.querySelector<HTMLElement>(".device-scroll-area")?.scrollTo({ top: 0 });
-  }, [activeStep, showCustomJob, showHistory, showResumeUpload]);
+  }, [activeStep, activeWorkspaceTab, jobDetailId, showCustomJob, showHistory, showResumeUpload]);
 
   useEffect(() => {
     setJobFilters(emptyJobFilters);
@@ -1938,6 +1959,728 @@ function PrepareWizard({
   const selectedJobSummaryHtml = selectedJob
     ? sanitizeJobDescriptionHtml(getJobSummary(selectedJob, language))
     : "";
+  const selectedJobFitHistory = selectedJob
+    ? fitHistory.filter((evaluation) => evaluation.job_id === selectedJob.id)
+    : [];
+  const currentJobFitEvaluation =
+    selectedJob && fitEvaluation?.job_id === selectedJob.id
+      ? fitEvaluation
+      : selectedJobFitHistory[0] || null;
+  const selectedJobInterviewHistory = selectedJob
+    ? history.filter((session) => session.material?.job_id === selectedJob.id)
+    : [];
+
+  function openJobDetail(jobId: string) {
+    onSelectJob(jobId);
+    setJobDetailId(jobId);
+    setShowInterviewSetup(false);
+  }
+
+  function closeJobDetail() {
+    setJobDetailId("");
+    setShowInterviewSetup(false);
+  }
+
+  if (jobDetailId && selectedJob) {
+    return (
+      <section className="safe-bottom flex min-h-full flex-col bg-white px-4 pb-24 pt-4">
+        <PageHeading
+          title={roleTitle || (isEnglish ? "Role details" : "岗位详情")}
+          description={
+            isEnglish
+              ? "Review the JD, evaluate fit, then start a mock interview after the match is ready."
+              : "先查看 JD，再评估匹配度；匹配完成后才可以进入模拟面试。"
+          }
+          onBack={closeJobDetail}
+        />
+
+        <article className="mt-5 rounded-[16px] border border-[#dce4ef] bg-white p-4 shadow-soft">
+          <div className="flex items-start gap-3">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] bg-[#eef6ff] text-brand">
+              <BriefcaseBusiness size={22} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[17px] font-bold leading-6 text-ink">{roleTitle}</h2>
+              {selectedJobCompany ? (
+                <p className="mt-1 text-[13px] text-[#71819a]">{selectedJobCompany}</p>
+              ) : null}
+              <div className="mt-2 flex flex-wrap gap-2 text-[12px] text-[#60718a]">
+                {selectedJobLocation ? (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin size={14} />
+                    {selectedJobLocation}
+                  </span>
+                ) : null}
+                {selectedJobType ? (
+                  <span className="inline-flex items-center gap-1">
+                    <BriefcaseBusiness size={14} />
+                    {selectedJobType}
+                  </span>
+                ) : null}
+                {selectedJobWorkMode ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Monitor size={14} />
+                    {selectedJobWorkMode}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {selectedJobBadges.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {selectedJobBadges.map((badge) => (
+                <span
+                  key={badge}
+                  className="rounded-md bg-[#eef6ff] px-2 py-1 text-[11px] font-semibold text-brand"
+                >
+                  {badge}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="mt-5 divide-y divide-[#e5ebf4] rounded-[14px] border border-[#e5ebf4] bg-[#fbfcfe] px-4">
+            {selectedJobSummaryHtml ? (
+              <section className="py-4">
+                <h3 className="text-[13px] font-bold text-ink">
+                  {isEnglish ? "Overview" : "岗位概述"}
+                </h3>
+                <div
+                  className={jobDescriptionRichTextClass}
+                  dangerouslySetInnerHTML={{ __html: selectedJobSummaryHtml }}
+                />
+              </section>
+            ) : null}
+            {selectedJobResponsibilitiesHtml ? (
+              <section className="py-4">
+                <h3 className="text-[13px] font-bold text-ink">
+                  {isEnglish ? "Responsibilities" : "岗位职责"}
+                </h3>
+                <div
+                  className={jobDescriptionRichTextClass}
+                  dangerouslySetInnerHTML={{ __html: selectedJobResponsibilitiesHtml }}
+                />
+              </section>
+            ) : null}
+            {selectedJobRequirementsHtml ? (
+              <section className="py-4">
+                <h3 className="text-[13px] font-bold text-ink">
+                  {isEnglish ? "Requirements" : "岗位要求"}
+                </h3>
+                <div
+                  className={jobDescriptionRichTextClass}
+                  dangerouslySetInnerHTML={{ __html: selectedJobRequirementsHtml }}
+                />
+              </section>
+            ) : null}
+            {selectedJobAudienceHtml ? (
+              <section className="py-4">
+                <h3 className="text-[13px] font-bold text-ink">
+                  {isEnglish ? "Who it suits" : "适合人群"}
+                </h3>
+                <div
+                  className={jobDescriptionRichTextClass}
+                  dangerouslySetInnerHTML={{ __html: selectedJobAudienceHtml }}
+                />
+              </section>
+            ) : null}
+          </div>
+        </article>
+
+        <section className={`${surfaceCardClass} mt-4`}>
+          <SectionTitle
+            icon={<UserRound size={18} />}
+            title={isEnglish ? "Profile for this role" : "本岗位使用的 Profile"}
+            description={
+              isEnglish
+                ? "Choose the profile used to evaluate this JD and generate the mock interview."
+                : "选择用于评估这个 JD、并生成本岗位模拟面试的 profile。"
+            }
+          />
+          <CompactProfilePicker
+            profiles={profiles}
+            selectedProfileId={selectedProfileId}
+            language={language}
+            onSelectProfile={onSelectProfile}
+          />
+        </section>
+
+        <section className={`${surfaceCardClass} mt-4`}>
+          <SectionTitle
+            icon={<Gauge size={18} />}
+            title={isEnglish ? "Fit evaluation" : "匹配度评估"}
+            description={
+              profile
+                ? isEnglish
+                  ? "Generate or view fit records for this role."
+                  : "生成或查看这个岗位下的匹配记录。"
+                : isEnglish
+                  ? "Select or create a profile before evaluating fit."
+                  : "请先选择或创建 profile，再评估匹配度。"
+            }
+          />
+          <div className="mt-4">
+            <FitEvaluationPanel
+              evaluation={currentJobFitEvaluation}
+              history={selectedJobFitHistory}
+              profile={profile}
+              generating={generatingFit}
+              loadingDetail={loadingFitDetail}
+              error={fitError}
+              onGenerate={() => void onGenerateFitEvaluation()}
+              onSelect={(evaluation) => onSelectFitEvaluation(evaluation)}
+            />
+          </div>
+        </section>
+
+        {currentJobFitEvaluation ? (
+          <section className={`${surfaceCardClass} mt-4`}>
+            <SectionTitle
+              icon={<CirclePlay size={18} />}
+              title={isEnglish ? "Mock interview" : "模拟面试"}
+              description={
+                isEnglish
+                  ? "Choose the requirements for this practice, then start."
+                  : "只需要简单选择本次面试要求，然后进入模拟面试。"
+              }
+            />
+
+            {!showInterviewSetup ? (
+              <button
+                type="button"
+                onClick={() => setShowInterviewSetup(true)}
+                className={`${primaryButtonClass} mt-4 flex h-12 w-full items-center justify-center gap-2 px-4`}
+              >
+                <CirclePlay size={18} />
+                {isEnglish ? "Set up mock interview" : "选择要求并开始模拟面试"}
+              </button>
+            ) : (
+              <div className="mt-4 space-y-4">
+                <SettingChoiceCard
+                  icon={<UsersRound size={18} />}
+                  label={isEnglish ? "Interview round" : "面试轮次"}
+                  value={interviewStage}
+                  options={stageOptions.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                    description: option.value === "general" ? "推荐" : undefined
+                  }))}
+                  onChange={(value) => onSelectInterviewStage(value as InterviewStage)}
+                />
+                <SettingChoiceCard
+                  icon={<Clock3 size={18} />}
+                  label={isEnglish ? "Duration" : "面试时长"}
+                  value={String(duration)}
+                  options={[
+                    { value: "10", label: isEnglish ? "10 min" : "10 分钟" },
+                    { value: "20", label: isEnglish ? "20 min" : "20 分钟", description: "推荐" },
+                    { value: "30", label: isEnglish ? "30 min" : "30 分钟" }
+                  ]}
+                  columns={3}
+                  onChange={(value) => onDurationChange(Number(value))}
+                />
+                <button
+                  type="button"
+                  disabled={!canStartInterview || loading}
+                  onClick={onStartInterview}
+                  className={`${primaryButtonClass} flex h-12 w-full items-center justify-center gap-2 px-4`}
+                >
+                  <CirclePlay size={18} />
+                  {loading ? "正在生成面试问题..." : "开始模拟面试"}
+                </button>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="mt-4 rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] px-4 py-3 text-[13px] leading-6 text-[#60718a]">
+            {isEnglish
+              ? "Mock interview will appear after fit evaluation is completed."
+              : "完成匹配度评估后，这里才会出现模拟面试入口。"}
+          </section>
+        )}
+
+        <section className={`${surfaceCardClass} mt-4`}>
+          <SectionTitle
+            icon={<History size={18} />}
+            title={isEnglish ? "Role history" : "这个岗位的历史记录"}
+            description={
+              isEnglish
+                ? "Fit records and mock interview sessions for this role."
+                : "这里展示该岗位下的评估记录和模拟面试历史。"
+            }
+          />
+          <HistoryLists
+            fitHistory={selectedJobFitHistory}
+            interviewHistory={selectedJobInterviewHistory}
+            loading={loading}
+            onSelectFit={(evaluation) => onSelectFitEvaluation(evaluation)}
+            onRestore={(sessionId) => void onRestore(sessionId)}
+          />
+        </section>
+      </section>
+    );
+  }
+
+  return (
+    <section className="safe-bottom flex min-h-full flex-col bg-[#f6f8fc] px-4 pb-24 pt-4">
+      <header className="relative flex min-h-11 items-center justify-center">
+        <button
+          type="button"
+          onClick={() => window.history.back()}
+          aria-label={isEnglish ? "Back" : "返回"}
+          className="absolute left-[-8px] grid h-10 w-10 place-items-center text-[#0f172a] transition active:scale-95"
+        >
+          <ChevronLeft size={22} />
+        </button>
+        <h1 className="text-[17px] font-semibold text-ink">
+          {isEnglish ? "AI Interview Workspace" : "AI 面试工作台"}
+        </h1>
+      </header>
+
+      {activeWorkspaceTab === "profile" ? (
+        <>
+      <section className={`${surfaceCardClass} mt-4`}>
+        <SectionTitle
+          icon={<UserRound size={18} />}
+          title={isEnglish ? "Candidate" : "个人信息"}
+          description={
+            isEnglish
+              ? "Enter a user ID to load resumes, profiles, evaluations and interview history."
+              : "输入用户 ID 后，读取该用户的简历、profile、评估记录和面试历史。"
+          }
+        />
+
+        <label className="mt-4 block">
+          <span className="text-xs font-semibold text-[#60718a]">
+            {isEnglish ? "User ID" : "用户 ID"}
+          </span>
+          <input
+            value={userId}
+            onChange={(event) => onUserIdChange(event.target.value)}
+            placeholder={isEnglish ? "For example: user_001" : "例如：user_001"}
+            className={`${fieldClass} mt-2`}
+          />
+        </label>
+
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <MiniStat label="CV" value={cvs.length} />
+          <MiniStat label="Profile" value={profiles.length} />
+          <MiniStat label={isEnglish ? "Interviews" : "面试"} value={history.length} />
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setShowResumeUpload((visible) => !visible)}
+            className={`${secondaryButtonClass} flex h-11 items-center justify-center gap-2 px-3`}
+          >
+            <Upload size={16} />
+            {isEnglish ? "Upload CV" : "上传 CV"}
+          </button>
+          <button
+            type="button"
+            disabled={!selectedCv || generatingProfile}
+            onClick={() => void onGenerateProfile()}
+            className={`${outlineActionClass} flex h-11 items-center justify-center gap-2 px-3`}
+          >
+            <Sparkles size={16} />
+            {generatingProfile ? "生成中..." : isEnglish ? "Generate profile" : "生成 profile"}
+          </button>
+        </div>
+
+        {showResumeUpload ? (
+          <div className="mt-4 rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] p-3">
+            <div className="grid grid-cols-2 rounded-[12px] bg-[#eaf0f8] p-1">
+              {[
+                { value: "file" as const, label: "选择文件", icon: <Upload size={16} /> },
+                { value: "paste" as const, label: "粘贴文字", icon: <Clipboard size={16} /> }
+              ].map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => changeResumeInputMode(option.value)}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-[9px] text-[13px] font-semibold ${
+                    resumeInputMode === option.value ? "bg-white text-brand shadow-soft" : "text-[#64748b]"
+                  }`}
+                >
+                  {option.icon}
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <input
+              value={cvTitle}
+              onChange={(event) => {
+                onCvTitleChange(event.target.value);
+                setResumeUploadError("");
+              }}
+              placeholder="简历名称"
+              className={`${fieldClass} mt-3`}
+            />
+            {resumeInputMode === "file" ? (
+              <label className="mt-3 grid min-h-28 cursor-pointer place-items-center rounded-[12px] border border-dashed border-[#b9cce8] bg-white px-4 py-5 text-center">
+                <Upload className="text-brand" size={22} />
+                <span className="mt-2 text-sm font-semibold text-ink">
+                  {cvFilename || pendingResumeFile?.name || "选择 CV 文件"}
+                </span>
+                <span className="mt-1 text-xs text-muted">PDF/Word 可选择但需接入解析；TXT/MD 可直接读取</span>
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt,.md,.markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    void handleResumeFile(file);
+                  }}
+                />
+              </label>
+            ) : (
+              <textarea
+                value={cvDraft}
+                onChange={(event) => {
+                  onCvDraftChange(event.target.value);
+                  setResumeUploadError("");
+                }}
+                rows={8}
+                placeholder="粘贴 CV 文本"
+                className={`${textAreaClass} mt-3 min-h-44`}
+              />
+            )}
+            {resumeUploadError || cvError ? (
+              <p className="mt-2 text-xs leading-5 text-[#c53d52]">
+                {resumeUploadError || cvError}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={
+                savingCv ||
+                Boolean(pendingResumeFile) ||
+                !cvTitle.trim() ||
+                cvDraft.trim().length < 20
+              }
+              onClick={() => void saveAndUseResume()}
+              className={`${primaryButtonClass} mt-3 h-11 w-full px-4`}
+            >
+              {savingCv ? "正在保存..." : "保存并设为当前 CV"}
+            </button>
+          </div>
+        ) : null}
+
+        {cvs.length ? (
+          <div className="mt-4">
+            <p className="text-sm font-semibold text-ink">CV 管理</p>
+            <div className="mt-2 space-y-2">
+              {cvs.slice(0, 4).map((cv) => (
+                <article
+                  key={cv.id}
+                  className={`rounded-[12px] border px-3 py-3 ${
+                    cv.id === selectedCvId ? "border-brand bg-[#eef6ff]" : "border-[#dce5f1] bg-white"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectCv(cv.id)}
+                    className="flex w-full items-start justify-between gap-3 text-left"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-ink">{cv.title}</span>
+                      <span className="mt-1 block truncate text-xs text-muted">
+                        {cv.source_filename || "文本 CV"} · {formatDate(cv.updated_at)}
+                      </span>
+                    </span>
+                    <CheckCircle2
+                      className={cv.id === selectedCvId ? "text-brand" : "text-slate-300"}
+                      size={18}
+                    />
+                  </button>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewCv(cv)}
+                      className={`${outlineActionClass} h-9 px-3`}
+                    >
+                      查看
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCvPendingDeletion(cv)}
+                      className="h-9 rounded-lg text-sm font-semibold text-[#c94b5d]"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-4">
+          <ProfileSelectorCard
+            profiles={profiles}
+            selectedProfileId={selectedProfileId}
+            selectedCv={selectedCv}
+            generating={generatingProfile}
+            language={language}
+            onSelectProfile={onSelectProfile}
+            onGenerateProfile={onGenerateProfile}
+            onUpdateSelectedProfile={onUpdateSelectedProfile}
+          />
+        </div>
+        <div className="mt-3">
+          <MobileProfileCard
+            profile={profile}
+            selectedCv={selectedCv}
+            language={language}
+            generating={generatingProfile}
+            error={profileError}
+            completionDrafts={completionDrafts}
+            onDraftChange={onDraftChange}
+            onSubmitCompletion={onProfileCompletionSubmit}
+            savingCompletion={savingCompletion}
+          />
+        </div>
+      </section>
+
+      <section className={`${surfaceCardClass} mt-4`}>
+        <SectionTitle
+          icon={<History size={18} />}
+          title={isEnglish ? "My records" : "我的记录"}
+          description={
+            isEnglish
+              ? "Evaluation records and mock interview history also appear here."
+              : "评估记录和模拟面试历史会同时出现在个人信息区。"
+          }
+        />
+        <HistoryLists
+          fitHistory={fitHistory}
+          interviewHistory={history}
+          loading={loading}
+          onSelectFit={(evaluation) => onSelectFitEvaluation(evaluation)}
+          onRestore={(sessionId) => void onRestore(sessionId)}
+        />
+      </section>
+        </>
+      ) : (
+        <>
+
+      <section className={`${surfaceCardClass} mt-4`}>
+        <div className="flex items-center justify-between gap-3">
+          <SectionTitle
+            icon={<BriefcaseBusiness size={18} />}
+            title={isEnglish ? "Jobs" : "工作列表"}
+            description={
+              isEnglish
+                ? "Open a role to read the JD and evaluate fit."
+                : "点击岗位进入详情页，查看 JD 并评估匹配度。"
+            }
+          />
+          <button
+            type="button"
+            disabled={refreshingJobs}
+            onClick={() => void onRefreshJobs()}
+            aria-label={isEnglish ? "Refresh jobs" : "刷新岗位"}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border border-[#dce5f1] bg-white text-brand"
+          >
+            <RefreshCw size={17} className={refreshingJobs ? "animate-spin" : ""} />
+          </button>
+        </div>
+
+        <div className="relative mt-4">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#71819a]"
+            size={18}
+          />
+          <input
+            type="search"
+            value={jobSearch}
+            onChange={(event) => setJobSearch(event.target.value)}
+            placeholder={isEnglish ? "Search jobs" : "搜索岗位"}
+            className="h-11 w-full rounded-[12px] border border-[#d7e1ee] bg-white pl-10 pr-3 text-[13px] outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/10"
+          />
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2 rounded-[14px] border border-[#e0e8f3] bg-white p-2 shadow-soft">
+          <button
+            type="button"
+            onClick={() => setJobListFilter("all")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              jobListFilter === "all"
+                ? "bg-[#eaf2ff] text-brand"
+                : "text-[#5f6f87] hover:bg-[#f5f7fa]"
+            }`}
+          >
+            <BriefcaseBusiness size={17} />
+            {isEnglish ? "All roles" : "全部岗位"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setJobListFilter("studentFriendly")}
+            className={`flex h-10 items-center justify-center gap-2 rounded-[11px] text-[13px] font-semibold transition ${
+              jobListFilter === "studentFriendly"
+                ? "bg-[#eaf2ff] text-brand"
+                : "text-[#5f6f87] hover:bg-[#f5f7fa]"
+            }`}
+          >
+            <GraduationCap size={17} />
+            {isEnglish ? "Student friendly" : "留学生友好"}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowCustomJob((visible) => !visible)}
+          className={`${secondaryButtonClass} mt-3 flex h-11 w-full items-center justify-center gap-2 px-4`}
+        >
+          <Plus size={16} />
+          {isEnglish ? "Add custom job" : "添加自己的岗位"}
+        </button>
+
+        {showCustomJob ? (
+          <div className="mt-3 rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] p-3">
+            <input
+              value={newJobTitle}
+              onChange={(event) => onJobTitleChange(event.target.value)}
+              placeholder="岗位名称"
+              className={fieldClass}
+            />
+            <textarea
+              value={newJobDescription}
+              onChange={(event) => onJobDescriptionChange(event.target.value)}
+              rows={6}
+              placeholder="粘贴完整 JD"
+              className={`${textAreaClass} mt-3`}
+            />
+            {createJobError ? (
+              <p className="mt-2 text-xs leading-5 text-[#c53d52]">{createJobError}</p>
+            ) : null}
+            <button
+              type="button"
+              disabled={creatingJob || !newJobTitle.trim() || newJobDescription.trim().length < 20}
+              onClick={() => void onCreateJob().then((created) => created && setShowCustomJob(false))}
+              className={`${primaryButtonClass} mt-3 h-11 w-full px-4`}
+            >
+              {creatingJob ? "创建中..." : "创建并加入岗位列表"}
+            </button>
+          </div>
+        ) : null}
+
+        <div className="mt-4 space-y-3">
+          {filteredGexJobs.map((job) => {
+            const companyName = getJobCompanyName(job, language);
+            const jobFit = fitHistory.find((evaluation) => evaluation.job_id === job.id);
+            const jobInterviewCount = history.filter(
+              (session) => session.material?.job_id === job.id
+            ).length;
+            return (
+              <button
+                key={job.id}
+                type="button"
+                onClick={() => openJobDetail(job.id)}
+                className="w-full rounded-[14px] border border-[#dce4ef] bg-white p-4 text-left shadow-soft transition active:scale-[0.99] hover:border-brand/35"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[16px] font-bold leading-6 text-ink">
+                      {getJobTitle(job, language)}
+                    </span>
+                    {companyName ? (
+                      <span className="mt-1 block text-[13px] text-[#71819a]">{companyName}</span>
+                    ) : null}
+                  </span>
+                  {jobFit ? (
+                    <span className="shrink-0 rounded-full bg-[#eef6ff] px-2 py-1 text-[11px] font-semibold text-brand">
+                      {Math.round(jobFit.overall_score)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-[#60718a]">
+                  <span className="rounded-md bg-[#f2f5f9] px-2 py-1">
+                    {jobFit ? "已评估" : "待评估"}
+                  </span>
+                  <span className="rounded-md bg-[#f2f5f9] px-2 py-1">
+                    面试记录 {jobInterviewCount}
+                  </span>
+                  {getJobLocationLabel(job) ? (
+                    <span className="rounded-md bg-[#f2f5f9] px-2 py-1">
+                      {getJobLocationLabel(job)}
+                    </span>
+                  ) : null}
+                </div>
+                {getJobSummary(job, language) ? (
+                  <span className="mt-3 line-clamp-2 block text-[13px] leading-5 text-[#5f7088]">
+                    {getJobSummary(job, language)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        {jobsError ? (
+          <p className="mt-3 rounded-[12px] bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+            岗位列表暂时无法更新，当前显示可用备用数据。
+          </p>
+        ) : null}
+      </section>
+        </>
+      )}
+
+      <nav className="safe-bottom sticky bottom-0 z-40 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-2 backdrop-blur">
+        <div className="grid grid-cols-2 gap-2 rounded-[14px] bg-[#eef3f8] p-1">
+          <button
+            type="button"
+            aria-pressed={activeWorkspaceTab === "jobs"}
+            onClick={() => setActiveWorkspaceTab("jobs")}
+            className={`flex h-11 items-center justify-center gap-2 rounded-[11px] text-sm font-semibold transition ${
+              activeWorkspaceTab === "jobs"
+                ? "bg-white text-brand shadow-soft"
+                : "text-[#60718a]"
+            }`}
+          >
+            <BriefcaseBusiness size={17} />
+            {isEnglish ? "Jobs" : "工作列表"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeWorkspaceTab === "profile"}
+            onClick={() => setActiveWorkspaceTab("profile")}
+            className={`flex h-11 items-center justify-center gap-2 rounded-[11px] text-sm font-semibold transition ${
+              activeWorkspaceTab === "profile"
+                ? "bg-white text-brand shadow-soft"
+                : "text-[#60718a]"
+            }`}
+          >
+            <UserRound size={17} />
+            {isEnglish ? "Profile" : "个人页面"}
+          </button>
+        </div>
+      </nav>
+
+      {previewCv ? (
+        <ResumePreviewSheet
+          cv={previewCv}
+          isSelected={previewCv.id === selectedCvId}
+          language={language}
+          onClose={() => setPreviewCv(null)}
+        />
+      ) : null}
+      {cvPendingDeletion ? (
+        <DeleteResumeConfirmation
+          cv={cvPendingDeletion}
+          language={language}
+          onCancel={() => setCvPendingDeletion(null)}
+          onConfirm={() => {
+            onDeleteCv(cvPendingDeletion.id);
+            setCvPendingDeletion(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
 
   if (!wizardStarted && showHistory) {
     return (
@@ -2190,8 +2933,8 @@ function PrepareWizard({
             <p className="-mt-2 flex items-start gap-2 rounded-[10px] bg-[#fff8ed] px-3 py-2.5 text-xs leading-5 text-[#9a641f]">
               <AlertTriangle className="mt-0.5 shrink-0" size={15} />
               {isEnglish
-                ? `${pendingCustomJobFile.format} selected. Job-description parsing must be connected before it can be used.`
-                : `${pendingCustomJobFile.format} 文件已选择；接入岗位文件解析后即可读取并使用。`}
+                ? `${pendingCustomJobFile?.format} selected. Job-description parsing must be connected before it can be used.`
+                : `${pendingCustomJobFile?.format} 文件已选择；接入岗位文件解析后即可读取并使用。`}
             </p>
           ) : null}
 
@@ -2642,7 +3385,7 @@ function PrepareWizard({
             type="button"
             disabled={
               !selectedJob ||
-              !filteredGexJobs.some((job) => job.id === selectedJob.id)
+              !filteredGexJobs.some((job) => job.id === selectedJob?.id)
             }
             onClick={() => goToNextStep("identity")}
             className={`${primaryButtonClass} h-12 w-full px-5`}
@@ -3012,7 +3755,7 @@ function PrepareWizard({
                           {pendingResumeFile ? (
                             <p className="mt-1 flex items-center gap-1.5 text-xs text-[#b36a16]">
                               <Clock3 size={14} />
-                              {pendingResumeFile.format} 文件已选择，等待解析服务
+                              {pendingResumeFile?.format} 文件已选择，等待解析服务
                             </p>
                           ) : (
                             <p className="mt-1 flex items-center gap-1.5 text-xs text-[#16875f]">
@@ -3116,16 +3859,16 @@ function PrepareWizard({
                   <div className="rounded-[12px] border border-[#dce5f1] bg-[#f8fbff] p-3">
                     <p className="text-xs font-semibold text-brand">画像预览，不会保存</p>
                     <p className="mt-2 text-sm font-semibold text-ink">
-                      {profilePreview.headline || "候选人画像"}
+                      {profilePreview?.headline || "候选人画像"}
                     </p>
-                    {profilePreview.summary ? (
+                    {profilePreview?.summary ? (
                       <p className="mt-1 line-clamp-3 text-xs leading-5 text-muted">
-                        {profilePreview.summary}
+                        {profilePreview!.summary}
                       </p>
                     ) : null}
-                    {profilePreview.skills.length ? (
+                    {profilePreview?.skills.length ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {profilePreview.skills.slice(0, 8).map((skill) => (
+                        {profilePreview!.skills.slice(0, 8).map((skill) => (
                           <span
                             key={skill.name}
                             className="rounded-md bg-white px-2 py-1 text-xs font-medium text-slate-700"
@@ -3277,6 +4020,7 @@ function PrepareWizard({
               selectedProfileId={selectedProfileId}
               selectedCv={selectedCv}
               generating={generatingProfile}
+              language={language}
               onSelectProfile={onSelectProfile}
               onGenerateProfile={onGenerateProfile}
               onUpdateSelectedProfile={onUpdateSelectedProfile}
@@ -3415,7 +4159,6 @@ function PrepareWizard({
                   evaluation={fitEvaluation}
                   history={fitHistory}
                   profile={profile}
-                  selectedCv={selectedCv}
                   generating={generatingFit}
                   loadingDetail={loadingFitDetail}
                   error={fitError}
@@ -3550,19 +4293,19 @@ function PrepareWizard({
 
       {previewCv ? (
         <ResumePreviewSheet
-          cv={previewCv}
-          isSelected={previewCv.id === selectedCvId}
+          cv={previewCv!}
+          isSelected={previewCv!.id === selectedCvId}
           language={language}
           onClose={() => setPreviewCv(null)}
         />
       ) : null}
       {cvPendingDeletion ? (
         <DeleteResumeConfirmation
-          cv={cvPendingDeletion}
+          cv={cvPendingDeletion!}
           language={language}
           onCancel={() => setCvPendingDeletion(null)}
           onConfirm={() => {
-            onDeleteCv(cvPendingDeletion.id);
+            onDeleteCv(cvPendingDeletion!.id);
             setCvPendingDeletion(null);
           }}
         />
@@ -3844,6 +4587,7 @@ function ProfileSelectorCard({
   selectedProfileId,
   selectedCv,
   generating,
+  language,
   onSelectProfile,
   onGenerateProfile,
   onUpdateSelectedProfile
@@ -3852,11 +4596,13 @@ function ProfileSelectorCard({
   selectedProfileId: string;
   selectedCv: CandidateCV | null;
   generating: boolean;
+  language: "zh" | "en";
   onSelectProfile: (profileId: string) => void;
   onGenerateProfile: () => void;
   onUpdateSelectedProfile: () => void;
 }) {
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) || null;
+  const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   return (
     <section className="rounded-[14px] border border-[#e2e9f3] bg-white p-4 shadow-soft">
       <div className="flex items-start gap-3">
@@ -3866,7 +4612,7 @@ function ProfileSelectorCard({
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-semibold text-ink">选择本次面试使用的个人档案</h2>
           <p className="mt-1 text-xs leading-5 text-muted">
-            多份简历或不同求职方向，可以分别维护档案，面试问题会按这里选择的档案生成。
+            这里选中的档案会作为默认 profile，用于后续匹配评估和模拟面试。
           </p>
         </div>
       </div>
@@ -3907,7 +4653,7 @@ function ProfileSelectorCard({
                       selected ? "bg-white text-brand" : "bg-slate-100 text-slate-500"
                     }`}
                   >
-                    {Math.round(item.completeness_score * 100)}%
+                    {selected ? "默认" : "设为默认"} · {Math.round(item.completeness_score * 100)}%
                   </span>
                 </div>
               </button>
@@ -3938,6 +4684,23 @@ function ProfileSelectorCard({
           更新当前档案
         </button>
       </div>
+      {selectedProfile ? (
+        <button
+          type="button"
+          onClick={() => setProfileDetailOpen(true)}
+          className={`${primaryButtonClass} mt-2 flex h-10 w-full items-center justify-center gap-2 px-3`}
+        >
+          <Eye size={15} />
+          查看当前 Profile
+        </button>
+      ) : null}
+      {selectedProfile && profileDetailOpen ? (
+        <ProfileDetailSheet
+          profile={selectedProfile}
+          language={language}
+          onClose={() => setProfileDetailOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -3981,6 +4744,7 @@ function MobileProfileCard({
   savingCompletion: boolean;
 }) {
   const [questionsExpanded, setQuestionsExpanded] = useState(false);
+  const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   const isEnglish = language === "en";
   const usesSelectedCv = Boolean(
     profile && selectedCv && profile.source_cv_ids.includes(selectedCv.id)
@@ -4109,7 +4873,22 @@ function MobileProfileCard({
               ))}
             </div>
           ) : null}
+          <button
+            type="button"
+            onClick={() => setProfileDetailOpen(true)}
+            className={`${outlineActionClass} mt-3 flex h-10 w-full items-center justify-center gap-2 px-3`}
+          >
+            <Eye size={15} />
+            {isEnglish ? "View profile" : "查看 Profile"}
+          </button>
         </div>
+      ) : null}
+      {currentProfile && profileDetailOpen ? (
+        <ProfileDetailSheet
+          profile={currentProfile}
+          language={language}
+          onClose={() => setProfileDetailOpen(false)}
+        />
       ) : null}
 
       {pendingQuestions.length ? (
@@ -4303,6 +5082,37 @@ function getLocalizedProfileSummary(
     : `${experienceText}，可继续补充经历和求职方向。`;
 }
 
+function buildCandidateProfileResume(profile: CandidateProfile) {
+  const skillNames = profile.skills.map((skill) => skill.name).filter(Boolean).join(", ");
+  const sections = [
+    profile.headline ? `Headline: ${profile.headline}` : "",
+    profile.summary ? `Summary: ${profile.summary}` : "",
+    profile.years_of_experience != null
+      ? `Years of experience: ${profile.years_of_experience}`
+      : "",
+    skillNames ? `Skills: ${skillNames}` : "",
+    profile.experiences.length
+      ? `Experience: ${profile.experiences
+          .map((item) => JSON.stringify(item))
+          .slice(0, 3)
+          .join("\n")}`
+      : "",
+    profile.projects.length
+      ? `Projects: ${profile.projects
+          .map((item) => JSON.stringify(item))
+          .slice(0, 3)
+          .join("\n")}`
+      : "",
+    profile.education.length
+      ? `Education: ${profile.education
+          .map((item) => JSON.stringify(item))
+          .slice(0, 2)
+          .join("\n")}`
+      : ""
+  ];
+  return sections.filter(Boolean).join("\n\n") || getProfileDisplayName(profile);
+}
+
 function localizeProfileQuestion(value: string, language: "zh" | "en" = "zh") {
   const normalizedValue = value.replace(/\s+/g, " ").trim();
   if (language === "en") return normalizedValue;
@@ -4464,8 +5274,6 @@ function LegacyPrepareWizard({
   onGenerateApplicationMaterial,
   onGenerateFitEvaluation,
   onGenerateProfile,
-  onSelectProfile,
-  onUpdateSelectedProfile,
   onJdDraftChange,
   onJdUpload,
   onJobDescriptionChange,
@@ -4486,7 +5294,6 @@ function LegacyPrepareWizard({
   onUserIdChange,
   profile,
   profileError,
-  profiles,
   progressPercent,
   roleTitle,
   savingCompletion,
@@ -4494,7 +5301,6 @@ function LegacyPrepareWizard({
   selectedCv,
   selectedCvId,
   selectedJobId,
-  selectedProfileId,
   stepCards,
   trimmedUserId,
   userId,
@@ -5160,7 +5966,6 @@ function LegacyPrepareWizard({
                           evaluation={fitEvaluation}
                           history={fitHistory}
                           profile={profile}
-                          selectedCv={selectedCv}
                           generating={generatingFit}
                           loadingDetail={loadingFitDetail}
                           error={fitError}
@@ -5397,6 +6202,695 @@ function SummaryItem({
   );
 }
 
+function MiniStat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-[12px] border border-[#e2e9f3] bg-[#f8fbff] px-3 py-2 text-center">
+      <p className="text-[11px] font-semibold text-[#71819a]">{label}</p>
+      <p className="mt-1 text-[17px] font-bold text-ink">{value}</p>
+    </div>
+  );
+}
+
+function CompactProfilePicker({
+  profiles,
+  selectedProfileId,
+  language,
+  onSelectProfile
+}: {
+  profiles: CandidateProfile[];
+  selectedProfileId: string;
+  language: "zh" | "en";
+  onSelectProfile: (profileId: string) => void;
+}) {
+  const selectedProfile = profiles.find((item) => item.id === selectedProfileId) || null;
+  const isEnglish = language === "en";
+  const [profileDetailOpen, setProfileDetailOpen] = useState(false);
+
+  return (
+    <div className="mt-4 space-y-3">
+      {profiles.length ? (
+        <label className="block">
+          <span className="text-xs font-semibold text-[#60718a]">
+            {isEnglish ? "Default profile" : "默认 Profile"}
+          </span>
+          <select
+            value={selectedProfileId}
+            onChange={(event) => onSelectProfile(event.target.value)}
+            className={`${fieldClass} mt-2`}
+          >
+            {profiles.map((item) => (
+              <option key={item.id} value={item.id}>
+                {getProfileDisplayName(item)} · {Math.round(item.completeness_score * 100)}%
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <div className="rounded-[12px] border border-dashed border-[#dce5f1] bg-[#f8fbff] px-3 py-4 text-center text-xs leading-5 text-muted">
+          {isEnglish
+            ? "No profile yet. Go to the profile page to upload a CV and generate one."
+            : "还没有 profile。请到个人页面上传 CV 并生成 profile。"}
+        </div>
+      )}
+
+      {selectedProfile ? (
+        <div className="rounded-[12px] border border-[#dce5f1] bg-[#f8fbff] p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">
+                {getProfileDisplayName(selectedProfile)}
+              </p>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted">
+                {getLocalizedProfileSummary(selectedProfile, language) ||
+                  (isEnglish ? "Selected for this workspace." : "当前工作页已使用这个 profile。")}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-white px-2 py-1 text-[11px] font-semibold text-brand">
+              {Math.round(selectedProfile.completeness_score * 100)}%
+            </span>
+          </div>
+          {getLocalizedProfileSkillNames(selectedProfile, language).length ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {getLocalizedProfileSkillNames(selectedProfile, language).slice(0, 6).map((skill) => (
+                <span
+                  key={skill}
+                  className="rounded-md bg-white px-2 py-1 text-[11px] font-medium text-[#50607a]"
+                >
+                  {skill}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setProfileDetailOpen(true)}
+            className={`${outlineActionClass} mt-3 flex h-10 w-full items-center justify-center gap-2 px-3`}
+          >
+            <Eye size={15} />
+            {isEnglish ? "View profile" : "查看 Profile"}
+          </button>
+        </div>
+      ) : null}
+
+      {selectedProfile && profileDetailOpen ? (
+        <ProfileDetailSheet
+          profile={selectedProfile}
+          language={language}
+          onClose={() => setProfileDetailOpen(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ProfileDetailSheet({
+  profile,
+  language,
+  onClose
+}: {
+  profile: CandidateProfile;
+  language: "zh" | "en";
+  onClose: () => void;
+}) {
+  const isEnglish = language === "en";
+  const richProfile = profile as CandidateProfile & {
+    internships?: unknown[];
+    activities?: unknown[];
+    quality_signals?: unknown[];
+  };
+  const skillNames = getLocalizedProfileSkillNames(profile, language);
+  const pendingQuestions = profile.completion_questions.filter((question) => !question.answered);
+  const identity = asProfileRecord(profile.identity);
+  const identityItems = identity
+    ? [
+        { label: isEnglish ? "Name" : "姓名", value: readProfileString(identity, "name") },
+        { label: isEnglish ? "Email" : "邮箱", value: readProfileString(identity, "email") },
+        { label: isEnglish ? "Phone" : "电话", value: readProfileString(identity, "phone") },
+        { label: isEnglish ? "Location" : "所在地", value: readProfileString(identity, "location") },
+        {
+          label: isEnglish ? "Languages" : "语言",
+          value: readProfileStringList(identity, "languages").join("、")
+        },
+        {
+          label: "LinkedIn",
+          value: readProfileString(identity, "linkedin_url")
+        },
+        {
+          label: "GitHub",
+          value: readProfileString(identity, "github_url")
+        }
+      ].filter((item) => item.value)
+    : [];
+
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#102a4c]/35">
+      <button
+        type="button"
+        aria-label={isEnglish ? "Close profile detail" : "关闭 Profile 详情"}
+        onClick={onClose}
+        className="absolute inset-0"
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profile-detail-title"
+        className="safe-bottom relative flex max-h-[88%] w-full flex-col rounded-t-[24px] bg-white px-5 pb-5 pt-3 shadow-[0_-18px_50px_rgba(16,42,76,0.18)]"
+      >
+        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-[#d7dfeb]" aria-hidden="true" />
+        <header className="relative mt-3 flex min-h-10 shrink-0 items-center justify-center">
+          <h2 id="profile-detail-title" className="text-[17px] font-semibold text-ink">
+            {isEnglish ? "Profile detail" : "Profile 详情"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isEnglish ? "Close" : "关闭"}
+            className="absolute right-[-8px] grid h-10 w-10 place-items-center text-[#0f172a]"
+          >
+            <X size={22} />
+          </button>
+        </header>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="space-y-4">
+            <section className="rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-ink">
+                    {getProfileDisplayName(profile)}
+                  </h3>
+                  {getLocalizedProfileSummary(profile, language) ? (
+                    <p className="mt-2 text-sm leading-6 text-muted">
+                      {getLocalizedProfileSummary(profile, language)}
+                    </p>
+                  ) : null}
+                </div>
+                <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-brand">
+                  {Math.round(profile.completeness_score * 100)}%
+                </span>
+              </div>
+            </section>
+
+            {skillNames.length ? (
+              <section>
+                <p className="text-sm font-semibold text-ink">{isEnglish ? "Skills" : "技能"}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {skillNames.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-md border border-[#dce5f1] bg-white px-2 py-1 text-xs font-medium text-[#50607a]"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {identityItems.length ? (
+              <ProfileInfoGrid title={isEnglish ? "Basic information" : "基础信息"} items={identityItems} />
+            ) : null}
+
+            {profile.years_of_experience != null ? (
+              <section className="rounded-[14px] border border-[#dce5f1] bg-white p-3">
+                <p className="text-xs font-semibold text-[#71819a]">
+                  {isEnglish ? "Years of experience" : "经验年限"}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-ink">
+                  {isEnglish
+                    ? `${profile.years_of_experience} years`
+                    : `${profile.years_of_experience} 年`}
+                </p>
+              </section>
+            ) : null}
+
+            <ProfilePreferenceSection
+              title={isEnglish ? "Career preferences" : "职业偏好"}
+              value={profile.career_preferences}
+              language={language}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Work experience" : "工作经历"}
+              items={profile.experiences}
+              emptyText={isEnglish ? "No work experience extracted." : "未提取到工作经历。"}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Internships" : "实习经历"}
+              items={richProfile.internships || []}
+              emptyText={isEnglish ? "No internship experience extracted." : "未提取到实习经历。"}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Projects" : "项目经历"}
+              items={profile.projects}
+              emptyText={isEnglish ? "No projects extracted." : "未提取到项目经历。"}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Activities" : "活动经历"}
+              items={richProfile.activities || []}
+              emptyText={isEnglish ? "No activities extracted." : "未提取到活动经历。"}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Education" : "教育背景"}
+              items={profile.education}
+              emptyText={isEnglish ? "No education extracted." : "未提取到教育背景。"}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Certifications" : "证书"}
+              items={profile.certifications}
+              emptyText={isEnglish ? "No certifications extracted." : "未提取到证书。"}
+            />
+
+            <ProfileBehaviorSection
+              profile={profile}
+              language={language}
+            />
+
+            <ProfileRecordSection
+              title={isEnglish ? "Source records" : "来源记录"}
+              items={profile.source_records || []}
+              emptyText={isEnglish ? "No source records." : "暂无来源记录。"}
+            />
+
+            {pendingQuestions.length ? (
+              <section>
+                <p className="text-sm font-semibold text-amber-700">
+                  {isEnglish ? "Pending details" : "待补充信息"}
+                </p>
+                <div className="mt-2 space-y-2">
+                  {pendingQuestions.slice(0, 5).map((question) => (
+                    <div key={question.id} className="rounded-[12px] border border-[#f1dfbd] bg-[#fff8ed] p-3">
+                      <p className="text-xs leading-5 text-[#7a5a24]">
+                        {localizeProfileQuestion(question.question, language)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <p className="flex items-center gap-2 rounded-[12px] bg-[#eef6ff] px-3 py-3 text-xs font-semibold text-brand">
+                <CheckCircle2 size={15} />
+                {isEnglish ? "No pending profile questions" : "当前没有待补充问题"}
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+    </div>,
+    document.body
+  );
+}
+
+function ProfileInfoGrid({
+  title,
+  items
+}: {
+  title: string;
+  items: Array<{ label: string; value: string }>;
+}) {
+  if (!items.length) return null;
+  return (
+    <section>
+      <p className="text-sm font-semibold text-ink">{title}</p>
+      <div className="mt-2 grid gap-2">
+        {items.map((item) => (
+          <div
+            key={`${item.label}-${item.value}`}
+            className="rounded-[12px] border border-[#dce5f1] bg-white px-3 py-2"
+          >
+            <p className="text-[11px] font-semibold text-[#71819a]">{item.label}</p>
+            <p className="mt-1 break-words text-xs leading-5 text-[#50607a]">{item.value}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ProfilePreferenceSection({
+  title,
+  value,
+  language
+}: {
+  title: string;
+  value: unknown;
+  language: "zh" | "en";
+}) {
+  const record = asProfileRecord(value);
+  if (!record) return null;
+  const isEnglish = language === "en";
+  const items = [
+    {
+      label: isEnglish ? "Target roles" : "目标岗位",
+      value: readProfileStringList(record, "target_roles")
+    },
+    {
+      label: isEnglish ? "Industries" : "目标行业",
+      value: readProfileStringList(record, "target_industries")
+    },
+    {
+      label: isEnglish ? "Locations" : "偏好地点",
+      value: readProfileStringList(record, "preferred_locations")
+    },
+    {
+      label: isEnglish ? "Work modes" : "工作方式",
+      value: readProfileStringList(record, "work_modes")
+    },
+    {
+      label: isEnglish ? "Motivations" : "求职动机",
+      value: readProfileStringList(record, "motivations")
+    },
+    {
+      label: isEnglish ? "Deal breakers" : "不可接受项",
+      value: readProfileStringList(record, "deal_breakers")
+    }
+  ].filter((item) => item.value.length);
+
+  if (!items.length) return null;
+
+  return (
+    <section>
+      <p className="text-sm font-semibold text-ink">{title}</p>
+      <div className="mt-2 space-y-2">
+        {items.map((item) => (
+          <div key={item.label} className="rounded-[12px] border border-[#dce5f1] bg-white p-3">
+            <p className="text-[11px] font-semibold text-[#71819a]">{item.label}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {item.value.map((entry) => (
+                <span
+                  key={`${item.label}-${entry}`}
+                  className="rounded-md bg-[#f2f5f9] px-2 py-1 text-[11px] font-medium text-[#50607a]"
+                >
+                  {entry}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ProfileRecordSection({
+  title,
+  items,
+  emptyText
+}: {
+  title: string;
+  items: unknown[];
+  emptyText: string;
+}) {
+  return (
+    <section>
+      <p className="text-sm font-semibold text-ink">{title}</p>
+      {items.length ? (
+        <div className="mt-2 space-y-2">
+          {items.map((item, index) => {
+            const record = asProfileRecord(item);
+            if (!record) return null;
+            const heading = getProfileRecordHeading(record) || `${title} ${index + 1}`;
+            const meta = getProfileRecordMeta(record);
+            const detailGroups = getProfileRecordDetailGroups(record);
+            return (
+              <article
+                key={`${title}-${heading}-${index}`}
+                className="rounded-[12px] border border-[#dce5f1] bg-white p-3"
+              >
+                <p className="text-sm font-semibold text-ink">{heading}</p>
+                {meta ? <p className="mt-1 text-xs leading-5 text-muted">{meta}</p> : null}
+                {detailGroups.length ? (
+                  <div className="mt-2 space-y-2">
+                    {detailGroups.map((group) => (
+                      <div key={group.label}>
+                        <p className="text-[11px] font-semibold text-[#71819a]">{group.label}</p>
+                        <ul className="mt-1 space-y-1">
+                          {group.items.slice(0, 4).map((entry) => (
+                            <li key={entry} className="text-xs leading-5 text-[#50607a]">
+                              {entry}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-2 rounded-[12px] border border-dashed border-[#dce5f1] bg-[#f8fbff] px-3 py-3 text-xs leading-5 text-muted">
+          {emptyText}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ProfileBehaviorSection({
+  profile,
+  language
+}: {
+  profile: CandidateProfile;
+  language: "zh" | "en";
+}) {
+  const isEnglish = language === "en";
+  const behavioral = asProfileRecord(profile.behavioral_profile);
+  const starExamples = profile.star_examples;
+  const writingStyle = asProfileRecord(profile.writing_style);
+
+  if (!behavioral && !starExamples.length && !writingStyle) return null;
+
+  return (
+    <section>
+      <p className="text-sm font-semibold text-ink">
+        {isEnglish ? "Interview evidence" : "面试可用素材"}
+      </p>
+      <div className="mt-2 space-y-2">
+        {behavioral ? (
+          <ProfileInfoGrid
+            title={isEnglish ? "Behavioral signals" : "行为画像"}
+            items={[
+              {
+                label: isEnglish ? "Strengths" : "优势",
+                value: readProfileStringList(behavioral, "strengths").join("、")
+              },
+              {
+                label: isEnglish ? "Growth areas" : "成长点",
+                value: readProfileStringList(behavioral, "growth_areas").join("、")
+              },
+              {
+                label: isEnglish ? "Communication style" : "沟通风格",
+                value: readProfileString(behavioral, "communication_style")
+              }
+            ].filter((item) => item.value)}
+          />
+        ) : null}
+
+        <ProfileRecordSection
+          title={isEnglish ? "STAR examples" : "STAR 示例"}
+          items={starExamples}
+          emptyText={isEnglish ? "No STAR examples extracted." : "未提取到 STAR 示例。"}
+        />
+
+        {writingStyle ? (
+          <ProfileInfoGrid
+            title={isEnglish ? "Writing style" : "写作风格"}
+            items={[
+              {
+                label: isEnglish ? "Tone" : "语气",
+                value: readProfileStringList(writingStyle, "tone").join("、")
+              },
+              {
+                label: isEnglish ? "Preferred structures" : "偏好结构",
+                value: readProfileStringList(writingStyle, "preferred_structures").join("、")
+              }
+            ].filter((item) => item.value)}
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function asProfileRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function readProfileString(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+}
+
+function readProfileStringList(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  if (Array.isArray(value)) {
+    return value
+      .map((item) =>
+        typeof item === "string" || typeof item === "number" ? String(item).trim() : ""
+      )
+      .filter(Boolean);
+  }
+  const stringValue = readProfileString(record, key);
+  return stringValue ? [stringValue] : [];
+}
+
+function getProfileRecordHeading(record: Record<string, unknown>) {
+  const primary = [
+    "title",
+    "name",
+    "role",
+    "degree",
+    "institution",
+    "company",
+    "organization"
+  ]
+    .map((key) => readProfileString(record, key))
+    .filter(Boolean);
+  return primary.slice(0, 2).join(" · ");
+}
+
+function getProfileRecordMeta(record: Record<string, unknown>) {
+  const dateRange = [readProfileString(record, "start_date"), readProfileString(record, "end_date")]
+    .filter(Boolean)
+    .join(" - ");
+  return [
+    readProfileString(record, "company"),
+    readProfileString(record, "institution"),
+    readProfileString(record, "organization"),
+    readProfileString(record, "location"),
+    readProfileString(record, "field"),
+    readProfileString(record, "issuer"),
+    dateRange
+  ]
+    .filter(Boolean)
+    .filter((item, index, items) => items.indexOf(item) === index)
+    .join(" · ");
+}
+
+function getProfileRecordDetailGroups(record: Record<string, unknown>) {
+  return [
+    { label: "职责", items: readProfileStringList(record, "responsibilities") },
+    { label: "成果", items: readProfileStringList(record, "achievements") },
+    { label: "产出", items: readProfileStringList(record, "outcomes") },
+    { label: "技术/工具", items: readProfileStringList(record, "technologies") },
+    { label: "证据", items: readProfileStringList(record, "evidence") },
+    { label: "事实", items: readProfileStringList(record, "extracted_facts") },
+    { label: "标签", items: readProfileStringList(record, "competency_tags") }
+  ].filter((group) => group.items.length);
+}
+
+function HistoryLists({
+  fitHistory,
+  interviewHistory,
+  loading,
+  onSelectFit,
+  onRestore
+}: {
+  fitHistory: JobFitEvaluation[];
+  interviewHistory: InterviewSession[];
+  loading: boolean;
+  onSelectFit: (evaluation: JobFitEvaluation) => void;
+  onRestore: (sessionId: string) => void;
+}) {
+  const [selectedFitDetail, setSelectedFitDetail] = useState<JobFitEvaluation | null>(null);
+
+  return (
+    <div className="mt-4 space-y-4">
+      <div>
+        <p className="text-sm font-semibold text-ink">评估记录</p>
+        {fitHistory.length ? (
+          <div className="mt-2 space-y-2">
+            {fitHistory.slice(0, 4).map((evaluation) => (
+              <button
+                key={evaluation.id}
+                type="button"
+                onClick={() => {
+                  onSelectFit(evaluation);
+                  setSelectedFitDetail(evaluation);
+                }}
+                className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-[#dce5f1] bg-white px-3 py-3 text-left transition hover:border-brand/35"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-ink">
+                    {evaluation.role_title}
+                  </span>
+                  <span className="mt-1 block truncate text-xs text-muted">
+                    {verdictLabel(evaluation.verdict)} · {formatDate(evaluation.created_at)}
+                  </span>
+                </span>
+                <span className={fitScoreTone(evaluation.overall_score)}>
+                  {Math.round(evaluation.overall_score)}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 rounded-[12px] border border-dashed border-[#dce5f1] bg-[#f8fbff] px-3 py-4 text-center text-xs leading-5 text-muted">
+            暂无评估记录。
+          </p>
+        )}
+        {selectedFitDetail ? (
+          <FitEvaluationDetailSheet
+            evaluation={selectedFitDetail}
+            onClose={() => setSelectedFitDetail(null)}
+          />
+        ) : null}
+      </div>
+
+      <div>
+        <p className="text-sm font-semibold text-ink">模拟面试历史</p>
+        {interviewHistory.length ? (
+          <div className="mt-2 space-y-2">
+            {interviewHistory.slice(0, 4).map((session) => {
+              const answeredCount = session.turns.filter((turn) => turn.role === "candidate").length;
+              const completed = session.status === "completed";
+              return (
+                <article
+                  key={session.id}
+                  className="rounded-[12px] border border-[#dce5f1] bg-white px-3 py-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {session.blueprint.role_title}
+                      </p>
+                      <p className="mt-1 text-xs text-muted">
+                        {interviewStatusLabel(session.status)} ·{" "}
+                        {completed ? "已完成" : `已回答 ${answeredCount} 题`} ·{" "}
+                        {formatDate(session.updated_at)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => onRestore(session.id)}
+                    className={`${outlineActionClass} mt-3 h-9 w-full px-3`}
+                  >
+                    {completed ? "查看反馈" : "继续面试"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-2 rounded-[12px] border border-dashed border-[#dce5f1] bg-[#f8fbff] px-3 py-4 text-center text-xs leading-5 text-muted">
+            暂无模拟面试历史。
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SectionTitle({
   icon,
   title,
@@ -5533,7 +7027,6 @@ function FitEvaluationPanel({
   evaluation,
   history,
   profile,
-  selectedCv,
   generating,
   loadingDetail,
   error,
@@ -5543,13 +7036,14 @@ function FitEvaluationPanel({
   evaluation: JobFitEvaluation | null;
   history: JobFitEvaluation[];
   profile: CandidateProfile | null;
-  selectedCv: CandidateCV | null;
   generating: boolean;
   loadingDetail: boolean;
   error: string | null;
   onGenerate: () => void;
   onSelect: (evaluation: JobFitEvaluation) => void;
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   return (
     <div>
       {history.length > 0 ? (
@@ -5571,7 +7065,7 @@ function FitEvaluationPanel({
 
       <button
         type="button"
-        disabled={!profile || !selectedCv || generating}
+        disabled={!profile || generating}
         onClick={onGenerate}
         className={`${outlineActionClass} mt-3 flex h-10 w-full items-center justify-center gap-2 px-3`}
       >
@@ -5588,13 +7082,15 @@ function FitEvaluationPanel({
 
       {evaluation ? (
         <div className="mt-3 space-y-3">
-          <div className="rounded-[20px] bg-safe/75 p-3">
+          <div className="rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] p-3">
             <div className="flex items-end justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-semibold">{verdictLabel(evaluation.verdict)}</p>
-                <p className="mt-1 text-xs leading-5 text-muted">{evaluation.summary}</p>
+                <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted">
+                  {evaluation.summary}
+                </p>
               </div>
-              <p className={fitScoreTone(evaluation.overall_score)}>
+              <p className={`${fitScoreTone(evaluation.overall_score)} shrink-0`}>
                 {Math.round(evaluation.overall_score)}
               </p>
             </div>
@@ -5603,35 +7099,124 @@ function FitEvaluationPanel({
               <Metric label="资历匹配" value={evaluation.experience_score} />
               <Metric label="业务场景" value={evaluation.domain_score} />
             </div>
+            <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-[#60718a]">
+              <span className="rounded-md bg-white px-2 py-1">
+                缺口 {evaluation.gaps.length}
+              </span>
+              <span className="rounded-md bg-white px-2 py-1">
+                覆盖项 {evaluation.requirement_coverage.length}
+              </span>
+              <span className="rounded-md bg-white px-2 py-1">
+                面试重点 {evaluation.interview_focus_areas.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDetailsOpen(true)}
+              className={`${primaryButtonClass} mt-3 h-10 w-full px-4`}
+            >
+              查看完整评估
+            </button>
           </div>
 
-          {evaluation.score_breakdown.length ? (
-            <ScoreBreakdownPanel items={evaluation.score_breakdown} />
+          {detailsOpen ? (
+            <FitEvaluationDetailSheet
+              evaluation={evaluation}
+              onClose={() => setDetailsOpen(false)}
+            />
           ) : null}
-
-          {evaluation.requirement_coverage.length ? (
-            <RequirementCoveragePanel items={evaluation.requirement_coverage} />
-          ) : null}
-
-          {evaluation.gaps.length ? (
-            <div>
-              <p className="text-xs font-semibold text-amber-700">待重点追问的缺口</p>
-              <ul className="mt-2 space-y-1.5">
-                {evaluation.gaps.slice(0, 3).map((gap) => (
-                  <li key={gap.requirement} className="text-xs leading-5 text-slate-700">
-                    {gap.requirement}: {gap.reason}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <FocusList items={evaluation.interview_focus_areas} />
         </div>
       ) : null}
 
       {error ? <p className="mt-2 text-xs leading-5 text-amber-700">{error}</p> : null}
     </div>
+  );
+}
+
+function FitEvaluationDetailSheet({
+  evaluation,
+  onClose
+}: {
+  evaluation: JobFitEvaluation;
+  onClose: () => void;
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#102a4c]/35">
+      <button
+        type="button"
+        aria-label="关闭匹配评估详情"
+        onClick={onClose}
+        className="absolute inset-0"
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fit-evaluation-detail-title"
+        className="safe-bottom relative flex max-h-[88%] w-full flex-col rounded-t-[24px] bg-white px-5 pb-5 pt-3 shadow-[0_-18px_50px_rgba(16,42,76,0.18)]"
+      >
+        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-[#d7dfeb]" aria-hidden="true" />
+        <header className="relative mt-3 flex min-h-10 shrink-0 items-center justify-center">
+          <h2 id="fit-evaluation-detail-title" className="text-[17px] font-semibold text-ink">
+            完整匹配评估
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="absolute right-[-8px] grid h-10 w-10 place-items-center text-[#0f172a]"
+          >
+            <X size={22} />
+          </button>
+        </header>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="space-y-4">
+            <div className="rounded-[14px] border border-[#dce5f1] bg-[#f8fbff] p-3">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-ink">
+                    {verdictLabel(evaluation.verdict)}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-muted">{evaluation.summary}</p>
+                </div>
+                <p className={fitScoreTone(evaluation.overall_score)}>
+                  {Math.round(evaluation.overall_score)}
+                </p>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <Metric label="岗位能力" value={evaluation.technical_score} />
+                <Metric label="资历匹配" value={evaluation.experience_score} />
+                <Metric label="业务场景" value={evaluation.domain_score} />
+              </div>
+            </div>
+
+            {evaluation.score_breakdown.length ? (
+              <ScoreBreakdownPanel items={evaluation.score_breakdown} />
+            ) : null}
+
+            {evaluation.requirement_coverage.length ? (
+              <RequirementCoveragePanel items={evaluation.requirement_coverage} />
+            ) : null}
+
+            {evaluation.gaps.length ? (
+              <div>
+                <p className="text-xs font-semibold text-amber-700">待重点追问的缺口</p>
+                <ul className="mt-2 space-y-1.5">
+                  {evaluation.gaps.slice(0, 5).map((gap) => (
+                    <li key={gap.requirement} className="text-xs leading-5 text-slate-700">
+                      {gap.requirement}: {gap.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <FocusList items={evaluation.interview_focus_areas} />
+          </div>
+        </div>
+      </section>
+    </div>,
+    document.body
   );
 }
 
