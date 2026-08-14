@@ -245,42 +245,197 @@ function containsEnglishText(value: string) {
 
 function translateInterviewQuestion(value: string, roleTitle: string) {
   const question = value.replace(/\s+/g, " ").trim();
+  const role = translateInterviewTerm(roleTitle) || roleTitle;
+  const withoutDepthPrefix = question.replace(
+    /^Let's go one level deeper into the actual work\.\s*/i,
+    ""
+  );
+  const depthPrefix = withoutDepthPrefix === question ? "" : "我们再深入到实际工作层面。";
 
   if (/introduce yourself|self-introduction|tell me about yourself/i.test(question)) {
-    return `请简要介绍一下自己，重点说明与 ${roleTitle} 岗位最相关的经历，并举一到两个具体例子。`;
-  }
-  if (/why (?:are you interested|do you want)|motivat(?:e|ion)|interested in this role/i.test(question)) {
-    return `你为什么对 ${roleTitle} 岗位感兴趣？请结合岗位要求和你的真实求职动机回答。`;
-  }
-  if (/competing priorities|multiple priorities|prioriti[sz]e|several tasks/i.test(question)) {
-    return "请分享一次你同时处理多个优先任务的经历。你如何安排顺序，采取了哪些行动，最终结果如何？";
-  }
-  if (/conflict|disagreement|difficult team|team member/i.test(question)) {
-    return "请分享一次你处理团队分歧或合作困难的经历。说明你如何沟通、解决问题，以及最终结果。";
-  }
-  if (/stakeholder|client|customer/i.test(question)) {
-    return "请结合一个真实案例，说明你如何理解客户或相关方的需求、进行沟通并推动问题解决。";
-  }
-  if (/project|production system|personally own|ownership/i.test(question)) {
-    return `请选择一段与 ${roleTitle} 岗位最相关的项目经历，说明你的具体职责、采取的行动、解决的问题和最终成果。`;
-  }
-  if (/challenge|difficult problem|problem did .* solve|solve a problem/i.test(question)) {
-    return "请分享一次你解决复杂问题或应对挑战的经历。说明当时的情况、你的判断与行动，以及取得的结果。";
-  }
-  if (/failure|mistake|went wrong|did not go as planned/i.test(question)) {
-    return "请分享一次失败、失误或结果未达预期的经历。你如何处理，之后学到了什么？";
-  }
-  if (/lead|leadership|influenc|persuad/i.test(question)) {
-    return "请分享一次你带领他人或推动相关人员达成目标的经历，并说明你的做法和最终结果。";
-  }
-  if (/result|outcome|learn(?:ed|t)?|measure|impact/i.test(question)) {
-    return "请进一步说明这段经历的最终结果、可衡量的影响，以及你从中获得的经验。";
-  }
-  if (/strength|weakness|improve/i.test(question)) {
-    return `请结合 ${roleTitle} 岗位说明你的相关优势，以及目前仍希望继续提升的能力。`;
+    return `${depthPrefix}请简要介绍一下自己，并说明你认为哪一段经历与 ${role} 岗位最相关，今天可以把它作为主要的工作样本来展开。`;
   }
 
-  return `请结合你的真实经历回答这个问题，重点说明与 ${roleTitle} 岗位相关的背景、你的具体行动和最终结果。`;
+  const concreteFollowUp = /^Could you make that more concrete with one real work example: what was the input, what did you personally do step by step, what output did you deliver, and how was it checked\??$/i;
+  if (concreteFollowUp.test(question)) {
+    return "请用一个真实工作例子把回答说得更具体：当时的输入或任务是什么，你个人一步步做了什么，交付了什么成果，以及这个成果是如何被检查的？";
+  }
+
+  const evidenceFollowUp = /^Can you add one specific example with the daily workflow, the people involved, the trade-offs you considered, and the result or quality signal\??$/i;
+  if (evidenceFollowUp.test(question)) {
+    return "你能补充一个具体例子吗？请说明日常工作流程、参与人员、你考虑过的取舍，以及最终结果或质量信号。";
+  }
+
+  const mentionedMatch = withoutDepthPrefix.match(
+    /^You mentioned (.+?)\. What was the actual business or operational problem, what was your personal responsibility, and what changed because of your work\??$/i
+  );
+  if (mentionedMatch) {
+    const anchor = translateInterviewTerm(mentionedMatch[1]);
+    return `${depthPrefix}你提到了${anchor}。请说明当时真实的业务或运营问题是什么，你个人承担了什么责任，以及你的工作带来了什么变化？`;
+  }
+
+  const chooseMatch = withoutDepthPrefix.match(
+    /^Choose (.+?)\. What was the actual business or operational responsibility, what information or records did you handle, what did you personally produce or update, how did you check accuracy, and what changed because of your work\??$/i
+  );
+  if (chooseMatch) {
+    const anchor = translateInterviewTerm(chooseMatch[1]);
+    return `${depthPrefix}请选择${anchor}。请说明当时真实的业务或运营职责是什么，你处理了哪些信息或记录，你个人产出或更新了什么，如何检查准确性，以及你的工作带来了什么变化？`;
+  }
+
+  const workSampleMatch = withoutDepthPrefix.match(
+    /^Let's make this practical\. Pick a real work sample related to (.+?)\. Walk me through the day-to-day task from start to finish: what request or problem came in, what information or tools you used, what you personally produced, who reviewed or used it, and how you knew the work was good enough\??$/i
+  );
+  if (workSampleMatch) {
+    const requirement = translateInterviewTerm(workSampleMatch[1]);
+    return `${depthPrefix}我们把问题落到实际工作上。请选择一个与${requirement}相关的真实工作样本，从头到尾说明这项日常任务：最初收到的请求或问题是什么，你使用了哪些信息或工具，你个人产出了什么，谁审核或使用了这个成果，以及你如何判断工作质量已经达标？`;
+  }
+
+  const scenarioMatch = withoutDepthPrefix.match(
+    /^Suppose you joined this (.+?) role and were asked to deliver a task involving (.+?) in the first few weeks\. What exact steps would you take, what stakeholders would you involve, what trade-offs or risks would you watch for, and what output would you hand over\??$/i
+  );
+  if (scenarioMatch) {
+    const scenarioRole = translateInterviewTerm(scenarioMatch[1]);
+    const requirement = translateInterviewTerm(scenarioMatch[2]);
+    return `${depthPrefix}假设你入职${scenarioRole}岗位后的前几周，需要完成一项涉及${requirement}的任务。你会采取哪些具体步骤，会让哪些相关方参与，会关注哪些取舍或风险，最终会交付什么成果？`;
+  }
+
+  const failureMatch = withoutDepthPrefix.match(
+    /^Tell me about a time work around (.+?) did not go smoothly\. What was the constraint or failure mode, how did you diagnose it, what did you change, and what did the result teach you for the next similar task\??$/i
+  );
+  if (failureMatch) {
+    const requirement = translateInterviewTerm(failureMatch[1]);
+    return `${depthPrefix}请分享一次围绕${requirement}的工作进展不顺利的经历。当时的限制或失败点是什么，你如何诊断问题，做了哪些调整，结果给你下一次处理类似任务带来了什么经验？`;
+  }
+  if (/why (?:are you interested|do you want)|motivat(?:e|ion)|interested in this role/i.test(question)) {
+    return `${depthPrefix}你为什么对 ${role} 岗位感兴趣？请结合岗位要求和你的真实求职动机回答。`;
+  }
+  if (/competing priorities|multiple priorities|prioriti[sz]e|several tasks/i.test(question)) {
+    return `${depthPrefix}请分享一次你同时处理多个优先任务的经历。请说明你如何判断优先级、安排顺序、采取了哪些行动，以及最终结果如何。`;
+  }
+  if (/conflict|disagreement|difficult team|team member/i.test(question)) {
+    return `${depthPrefix}请分享一次你处理团队分歧或合作困难的经历。请说明分歧是什么、你如何沟通和推动解决，以及最终结果。`;
+  }
+  if (/stakeholder|client|customer/i.test(question)) {
+    return translateQuestionByRequirements(question, role, depthPrefix);
+  }
+  if (/project|production system|personally own|ownership/i.test(question)) {
+    return translateQuestionByRequirements(question, role, depthPrefix);
+  }
+  if (/challenge|difficult problem|problem did .* solve|solve a problem/i.test(question)) {
+    return `${depthPrefix}请分享一次你解决复杂问题或应对挑战的经历。请说明当时的背景、问题本身、你的判断与行动，以及最终结果。`;
+  }
+  if (/failure|mistake|went wrong|did not go as planned/i.test(question)) {
+    return `${depthPrefix}请分享一次失败、失误或结果未达预期的经历。请说明问题如何发生、你如何处理、做了哪些调整，以及之后学到了什么。`;
+  }
+  if (/lead|leadership|influenc|persuad/i.test(question)) {
+    return `${depthPrefix}请分享一次你带领他人、影响他人或推动相关人员达成目标的经历。请说明目标、你的具体做法、涉及的人员和最终结果。`;
+  }
+  if (/result|outcome|learn(?:ed|t)?|measure|impact/i.test(question)) {
+    return `${depthPrefix}请进一步说明这段经历的最终结果、可衡量的影响或质量信号，以及你从中获得的经验。`;
+  }
+  if (/strength|weakness|improve/i.test(question)) {
+    return `${depthPrefix}请结合 ${role} 岗位说明你的相关优势，以及目前仍希望继续提升的能力。`;
+  }
+
+  return translateQuestionByRequirements(question, role, depthPrefix);
+}
+
+function translateQuestionByRequirements(question: string, roleTitle: string, prefix = "") {
+  const topic = extractQuestionTopic(question);
+  const translatedTopic = topic ? translateInterviewTerm(topic) : roleTitle;
+  const requirements = extractAnswerRequirements(question);
+  if (requirements.length) {
+    return `${prefix}请围绕${translatedTopic}回答，并完整说明：${joinChineseList(requirements)}。`;
+  }
+  return `${prefix}请结合你的真实经历回答这个问题，重点说明与 ${roleTitle} 岗位相关的背景、你的具体责任、采取的行动、使用的信息或工具、交付成果、质量检查方式和最终结果。`;
+}
+
+function extractQuestionTopic(question: string) {
+  const patterns = [
+    /related to (.+?)(?:\.|,|\?|$)/i,
+    /involving (.+?)(?: in the first few weeks|\.|,|\?|$)/i,
+    /around (.+?) did not go smoothly/i,
+    /about (?:a time|an example|one specific example) (.+?)(?:\.|,|\?|$)/i,
+    /with (?:one real work example|one specific example)(?: about| involving)? (.+?)(?:\.|,|\?|$)/i
+  ];
+  for (const pattern of patterns) {
+    const match = question.match(pattern);
+    if (match?.[1]) return match[1];
+  }
+  return "";
+}
+
+function extractAnswerRequirements(question: string) {
+  const checks: Array<[RegExp, string]> = [
+    [/situation|context|background/i, "当时的背景或场景"],
+    [/request|input|problem came in|problem was|task/i, "收到的请求、输入、任务或问题"],
+    [/personal(?:ly)? (?:responsibility|actions?|do)|what did you personally/i, "你个人承担的责任和具体行动"],
+    [/step by step|exact steps|walk me through/i, "你采取的具体步骤"],
+    [/tool|system|material|information|records?/i, "使用的信息、记录、工具或系统"],
+    [/stakeholder|people involved|who reviewed|who used|client|customer/i, "涉及的相关方、客户、审核者或使用者"],
+    [/trade-?off|risk|constraint|failure mode/i, "遇到的限制、风险、取舍或失败点"],
+    [/output|deliverable|hand over|produced|update/i, "你产出、更新或交付的内容"],
+    [/quality|checked|reviewed|good enough/i, "质量检查方式或判断标准"],
+    [/result|outcome|impact|changed|learn(?:ed|t)?/i, "最终结果、影响或经验教训"]
+  ];
+  return checks.filter(([pattern]) => pattern.test(question)).map(([, label]) => label);
+}
+
+function joinChineseList(items: string[]) {
+  if (items.length <= 1) return items[0] || "";
+  return `${items.slice(0, -1).join("、")}，以及${items[items.length - 1]}`;
+}
+
+function translateInterviewTerm(value: string) {
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  if (!trimmed) return trimmed;
+
+  const exactTerms: Record<string, string> = {
+    "the resume experience closest to invoice processing": "简历中最接近发票处理的经历",
+    "the most relevant example from your resume": "你简历中最相关的一个例子",
+    "one of the core responsibilities": "岗位核心职责之一",
+    "invoice processing": "发票处理",
+    "accounts payable/receivable": "应付/应收账款",
+    "accounts payable": "应付账款",
+    "accounts receivable": "应收账款",
+    "account reconciliation": "账目对账",
+    reconciliation: "对账",
+    "financial data accuracy": "财务数据准确性",
+    "accounting system records": "会计系统记录",
+    "month-end reporting support": "月结报告支持",
+    "month-end": "月结",
+    "customer service": "客户服务",
+    "group bookings": "团体预订",
+    "booking notes": "预订备注",
+    "customer follow-up": "客户跟进",
+    "backend platform": "后端平台",
+    "backend engineer": "后端工程师",
+    "ai backend engineer": "AI 后端工程师",
+    "accounts administrator": "Accounts Administrator",
+    "administrative assistant": "行政助理"
+  };
+  const exact = exactTerms[trimmed.toLowerCase()];
+  if (exact) return exact;
+
+  let translated = trimmed;
+  const phraseTerms: Array<[RegExp, string]> = [
+    [/\bthis\s+(.+?)\s+role\b/i, "$1 岗位"],
+    [/\brole\b/gi, "岗位"],
+    [/\bwork sample\b/gi, "工作样本"],
+    [/\bbusiness\b/gi, "业务"],
+    [/\boperational\b/gi, "运营"],
+    [/\bresponsibilit(?:y|ies)\b/gi, "职责"],
+    [/\binvoice processing\b/gi, "发票处理"],
+    [/\baccounts payable\/receivable\b/gi, "应付/应收账款"],
+    [/\baccount reconciliation\b/gi, "账目对账"],
+    [/\bfinancial data accuracy\b/gi, "财务数据准确性"],
+    [/\baccounting system records\b/gi, "会计系统记录"],
+    [/\bmonth-end reporting support\b/gi, "月结报告支持"]
+  ];
+  for (const [pattern, replacement] of phraseTerms) {
+    translated = translated.replace(pattern, replacement);
+  }
+  return translated.trim();
 }
 
 function EndInterviewConfirmation({

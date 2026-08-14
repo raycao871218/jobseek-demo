@@ -11,6 +11,7 @@ import type {
   CVResponse,
   CVsResponse,
   EffectiveRulesResponse,
+  ExtractCVTextResponse,
   JobDescriptionAnalysisResponse,
   JobDescriptionProfileResponse,
   JobFitEvaluationResponse,
@@ -151,6 +152,40 @@ export function createUserCv(
   });
 }
 
+export function renameUserCv(userId: string, cvId: string, title: string) {
+  return request<CVResponse>(
+    `/v1/users/${encodeURIComponent(userId)}/cvs/${encodeURIComponent(cvId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ title })
+    }
+  );
+}
+
+export async function extractCvText(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch(`${API_BASE}/v1/cvs/extract-text`, {
+    method: "POST",
+    body
+  });
+
+  if (!response.ok) {
+    let message = `Request failed: ${response.status}`;
+    try {
+      const error = (await response.json()) as { detail?: string };
+      message = error.detail || message;
+    } catch {
+      if (response.status >= 500) {
+        message = "后端服务不可用，请确认 API 已启动在 127.0.0.1:8000。";
+      }
+    }
+    throw new Error(message);
+  }
+
+  return response.json() as Promise<ExtractCVTextResponse>;
+}
+
 export function analyzeCandidateProfile(payload: {
   cv_content: string;
   source_filename?: string | null;
@@ -185,13 +220,28 @@ export function getCandidateProfileById(userId: string, profileId: string) {
 export function generateCandidateProfileFromCv(
   userId: string,
   cvId: string,
-  profileId?: string | null
+  profileId?: string | null,
+  jobContext?: {
+    job_description?: string | null;
+    role_title?: string | null;
+    company_name?: string | null;
+    level?: string | null;
+    job_id?: string | null;
+  }
 ) {
   return request<CandidateProfileResponse>(
     `/v1/users/${encodeURIComponent(userId)}/candidate-profile/from-cv`,
     {
       method: "POST",
-      body: JSON.stringify({ cv_id: cvId, profile_id: profileId || undefined })
+      body: JSON.stringify({
+        cv_id: cvId,
+        profile_id: profileId || undefined,
+        job_description: jobContext?.job_description || undefined,
+        role_title: jobContext?.role_title || undefined,
+        company_name: jobContext?.company_name || undefined,
+        level: jobContext?.level || undefined,
+        job_id: jobContext?.job_id || undefined
+      })
     }
   );
 }

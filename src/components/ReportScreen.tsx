@@ -71,6 +71,8 @@ export function ReportScreen() {
     submittedAnswers.length
   );
   const validAnswerCount = submittedAnswers.filter(isValidInterviewAnswer).length;
+  const currentExperienceGaps = finalReport.risks.filter(isCurrentExperienceGap);
+  const priorityImprovements = finalReport.risks.filter((item) => !isCurrentExperienceGap(item));
   const practiceIncomplete =
     totalQuestionCount > 0 && validAnswerCount * 2 < totalQuestionCount;
 
@@ -205,17 +207,33 @@ export function ReportScreen() {
         ) : null}
       </section>
 
-      {finalReport.risks.length ? (
+      {priorityImprovements.length ? (
         <section className="mt-5">
           <div className="flex items-center gap-2">
             <Target className="text-brand" size={18} />
             <h2 className="text-[17px] font-semibold text-ink">优先改进</h2>
           </div>
           <div className="mt-3 space-y-2">
-            {finalReport.risks.slice(0, 3).map((item, index) => (
+            {priorityImprovements.slice(0, 3).map((item, index) => (
               <article key={item} className="rounded-[12px] border border-[#e2e9f3] bg-white px-4 py-4 shadow-soft">
                 <p className="text-xs font-semibold text-brand">建议 {index + 1}</p>
                 <p className="mt-2 text-sm leading-6 text-[#50607a]">{localizeReportText(item)}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {currentExperienceGaps.length ? (
+        <section className="mt-5">
+          <div className="flex items-center gap-2">
+            <Info className="text-[#8a681f]" size={18} />
+            <h2 className="text-[17px] font-semibold text-ink">当前经验缺口</h2>
+          </div>
+          <div className="mt-3 space-y-2">
+            {currentExperienceGaps.slice(0, 3).map((item) => (
+              <article key={item} className="rounded-[12px] border border-[#ead9b4] bg-[#fffaf0] px-4 py-4 shadow-soft">
+                <p className="text-sm leading-6 text-[#6d5524]">{localizeReportText(item)}</p>
               </article>
             ))}
           </div>
@@ -698,7 +716,7 @@ function QuestionFeedbackDetails({
         </div>
       </FeedbackDetail>
       {evaluation.recommendation ? (
-        <FeedbackDetail title="建议回答结构">
+        <FeedbackDetail title="下次可这样回答">
           <p className="text-sm leading-6 text-[#50607a]">
             {localizeReportText(evaluation.recommendation)}
           </p>
@@ -745,11 +763,24 @@ function localizeCompetency(value: string) {
 
 function localizeReportText(value: string) {
   const normalized = value.trim();
+  if (isCurrentExperienceGap(normalized)) {
+    return "当前暂未看到直接房地产、租赁或物业管理经历。这属于背景差距，不是一次模拟面试中能立刻补齐的内容；练习重点应放在把已有的设施管理、供应商协调、客户服务、运营和行政支持经验，连接到物业日常协调、维修跟进、inspection follow-up、租户/客户沟通和记录管理。";
+  }
   const fallbackTranslations: Record<string, string> = {
     "Provides some relevant evidence.": "回答提供了一些与问题相关的信息。",
     "Provides relevant evidence.": "回答提供了与问题相关的信息。",
     "Provides limited relevant evidence.": "回答中与问题直接相关的信息较少。",
     "No relevant evidence was provided.": "回答中暂未提供与问题直接相关的信息。",
+    "Probe for the concrete workflow, personal actions, stakeholders, output, and result.":
+      "下次可以按这个顺序回答：具体工作流程、你的个人行动、相关方、交付成果和最终结果。",
+    "Move to another competency.":
+      "这题已经有一定信息量。下次继续保持先说明背景，再讲清你的职责、行动和结果。",
+    "Move to another requirement area.":
+      "这题已经有一定信息量。下次继续保持先说明背景，再讲清你的职责、行动和结果。",
+    "Ask for a specific example, personal responsibility, and result.":
+      "下次回答时请补充一个具体例子，说明你的个人职责、采取的行动和最终结果。",
+    "Use manual review if this fallback evaluation is important to the hiring decision.":
+      "下次可以用更完整的结构回答：背景、个人职责、具体行动、结果或可衡量影响。",
     "Review this report manually before making a decision.":
       "建议结合本次回答内容和逐题反馈进行复盘。"
   };
@@ -766,6 +797,18 @@ function localizeReportText(value: string) {
   if (/review this report manually before making a decision/i.test(normalized)) {
     return "建议结合本次回答内容和逐题反馈进行复盘。";
   }
+  if (/probe for the concrete workflow/i.test(normalized)) {
+    return "下次可以按这个顺序回答：具体工作流程、你的个人行动、相关方、交付成果和最终结果。";
+  }
+  if (/move to another (?:competency|requirement area)/i.test(normalized)) {
+    return "这题已经有一定信息量。下次继续保持先说明背景，再讲清你的职责、行动和结果。";
+  }
+  if (/ask for a specific example/i.test(normalized)) {
+    return "下次回答时请补充一个具体例子，说明你的个人职责、采取的行动和最终结果。";
+  }
+  if (/manual review|hiring decision/i.test(normalized)) {
+    return "下次可以用更完整的结构回答：背景、个人职责、具体行动、结果或可衡量影响。";
+  }
   if (/fallback scoring|manual review recommended/i.test(value)) {
     return "当前反馈基于本次已提交的回答生成，建议结合逐题分析查看。";
   }
@@ -773,6 +816,20 @@ function localizeReportText(value: string) {
     return "本次总体反馈暂未完整生成，请先查看逐题反馈。";
   }
   return value;
+}
+
+function isCurrentExperienceGap(value: string) {
+  const normalized = value.trim().toLowerCase();
+  const mentionsRealEstateDomain =
+    /real estate|property management|property admin|property administration|leasing|rental|tenant/.test(
+      normalized
+    );
+  if (!mentionsRealEstateDomain) return false;
+  return (
+    /no direct|no relevant|lack(?:s|ing)?|without|does not (?:have|show)|not (?:have|show|demonstrate)|missing/.test(
+      normalized
+    ) && /experience|background|exposure/.test(normalized)
+  );
 }
 
 function performanceLabel(score: number) {

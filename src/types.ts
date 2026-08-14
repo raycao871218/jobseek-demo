@@ -181,6 +181,12 @@ export interface CVResponse {
   cv: CandidateCV;
 }
 
+export interface ExtractCVTextResponse {
+  title: string;
+  source_filename: string;
+  content: string;
+}
+
 export type ProfileConfidence = "low" | "medium" | "high";
 export type FitVerdict = "strong_fit" | "good_fit" | "moderate_fit" | "weak_fit" | "poor_fit";
 export type ApplicationMaterialLanguage = "en" | "zh";
