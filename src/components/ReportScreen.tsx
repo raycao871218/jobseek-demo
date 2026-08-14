@@ -21,7 +21,15 @@ import { useInterviewStore } from "../store";
 import type { AnswerEvaluation, Decision, InterviewTurn, ReportFeedback } from "../types";
 
 export function ReportScreen() {
-  const { sessionId, finalReport, blueprint, turns, reset } = useInterviewStore();
+  const {
+    sessionId,
+    finalReport,
+    blueprint,
+    turns,
+    restartInterview,
+    endInterview,
+    returnToInterviewHistory
+  } = useInterviewStore();
   const [selectedQuestion, setSelectedQuestion] = useState<number | null>(null);
   const [showOverallDetails, setShowOverallDetails] = useState(false);
   const [showStrengths, setShowStrengths] = useState(false);
@@ -51,7 +59,7 @@ export function ReportScreen() {
   if (!finalReport || !sessionId) {
     return (
       <section className="safe-bottom px-4 py-4">
-        <ReportHeader title="面试反馈" onBack={reset} />
+        <ReportHeader title="面试反馈" onBack={returnToInterviewHistory} />
         <div className="mt-5 rounded-[14px] border border-[#e2e9f3] bg-white p-5 text-center shadow-soft">
           <Sparkles className="mx-auto animate-pulse text-brand" size={22} />
           <p className="mt-3 text-sm text-muted">面试反馈正在生成，请稍后查看。</p>
@@ -81,14 +89,16 @@ export function ReportScreen() {
         totalQuestionCount={totalQuestionCount}
         validAnswerCount={validAnswerCount}
         turns={turns}
-        onRestart={reset}
+        onRestart={() => void restartInterview()}
+        onChangeRound={endInterview}
+        onViewHistory={returnToInterviewHistory}
       />
     );
   }
 
   return (
     <section className="safe-bottom px-4 py-4">
-      <ReportHeader title="面试反馈" onBack={reset} />
+      <ReportHeader title="面试反馈" onBack={returnToInterviewHistory} />
 
       <h2 className="mt-4 text-[17px] font-semibold text-ink">整体反馈</h2>
 
@@ -343,13 +353,11 @@ export function ReportScreen() {
         </section>
       ) : null}
 
-      <button
-        type="button"
-        onClick={reset}
-        className="mt-4 h-12 w-full rounded-[14px] bg-brand px-5 text-sm font-semibold text-white shadow-[0_12px_26px_rgba(54,120,255,0.22)] active:scale-[0.98]"
-      >
-        开始新的面试
-      </button>
+      <ReportActions
+        onRestart={() => void restartInterview()}
+        onChangeRound={endInterview}
+        onViewHistory={returnToInterviewHistory}
+      />
 
       {showScoreInfo ? <ScoreInfoSheet onClose={() => setShowScoreInfo(false)} /> : null}
     </section>
@@ -361,13 +369,17 @@ function IncompletePracticeReport({
   totalQuestionCount,
   validAnswerCount,
   turns,
-  onRestart
+  onRestart,
+  onChangeRound,
+  onViewHistory
 }: {
   roleTitle: string;
   totalQuestionCount: number;
   validAnswerCount: number;
   turns: InterviewTurn[];
   onRestart: () => void;
+  onChangeRound: () => void;
+  onViewHistory: () => void;
 }) {
   const [showQuestionHistory, setShowQuestionHistory] = useState(false);
   const questions = turns.filter((turn) => turn.role === "interviewer");
@@ -482,16 +494,55 @@ function IncompletePracticeReport({
         ) : null}
       </section>
 
-      <div className="safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur">
+      <ReportActions
+        sticky
+        onRestart={onRestart}
+        onChangeRound={onChangeRound}
+        onViewHistory={onViewHistory}
+      />
+    </section>
+  );
+}
+
+function ReportActions({
+  onRestart,
+  onChangeRound,
+  onViewHistory,
+  sticky = false
+}: {
+  onRestart: () => void;
+  onChangeRound: () => void;
+  onViewHistory: () => void;
+  sticky?: boolean;
+}) {
+  return (
+    <div
+      className={`${sticky ? "safe-bottom sticky bottom-0 z-10 -mx-4 mt-auto" : "mt-5"} border-t border-[#e5ebf4] bg-white/95 px-4 pt-3 backdrop-blur`}
+    >
+      <button
+        type="button"
+        onClick={onRestart}
+        className="h-12 w-full rounded-[14px] bg-brand px-5 text-sm font-semibold text-white shadow-[0_12px_26px_rgba(54,120,255,0.22)] active:scale-[0.98]"
+      >
+        再次模拟
+      </button>
+      <div className="mt-2 grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={onRestart}
-          className="h-12 w-full rounded-[14px] bg-brand px-5 text-sm font-semibold text-white shadow-[0_12px_26px_rgba(54,120,255,0.22)] active:scale-[0.98]"
+          onClick={onChangeRound}
+          className="h-11 rounded-[13px] border border-[#dce5f2] bg-white px-3 text-[13px] font-semibold text-[#50607a] active:bg-[#f5f8fc]"
         >
-          重新开始练习
+          更换面试轮次
+        </button>
+        <button
+          type="button"
+          onClick={onViewHistory}
+          className="h-11 rounded-[13px] border border-[#dce5f2] bg-white px-3 text-[13px] font-semibold text-[#50607a] active:bg-[#f5f8fc]"
+        >
+          查看历史记录
         </button>
       </div>
-    </section>
+    </div>
   );
 }
 

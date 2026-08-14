@@ -19,7 +19,9 @@ export function InterviewScreen() {
   const [draft, setDraft] = useState("");
   const [showEndConfirmation, setShowEndConfirmation] = useState(false);
   const [translatedTurnIds, setTranslatedTurnIds] = useState<Set<string>>(new Set());
+  const screenRef = useRef<HTMLElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const latestTurn = turns[turns.length - 1];
 
   const questionNumber = useMemo(() => {
     if (!blueprint) return 1;
@@ -28,19 +30,71 @@ export function InterviewScreen() {
   }, [blueprint, turns]);
 
   useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen) return;
+
+    const scrollArea = screen.closest<HTMLElement>(".device-scroll-area");
+    const previousOverflowY = scrollArea?.style.overflowY || "";
+    const previousOverscrollBehaviorY = scrollArea?.style.overscrollBehaviorY || "";
+    if (scrollArea) {
+      scrollArea.scrollTop = 0;
+      scrollArea.style.overflowY = "hidden";
+      scrollArea.style.overscrollBehaviorY = "none";
+    }
+
+    const viewport = window.visualViewport;
+    let frameId = 0;
+    const syncViewportHeight = () => {
+      window.cancelAnimationFrame(frameId);
+      frameId = window.requestAnimationFrame(() => {
+        const height = Math.round(viewport?.height ?? window.innerHeight);
+        screen.style.setProperty("--interview-viewport-height", `${height}px`);
+      });
+    };
+
+    syncViewportHeight();
+    viewport?.addEventListener("resize", syncViewportHeight);
+    window.addEventListener("resize", syncViewportHeight);
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      viewport?.removeEventListener("resize", syncViewportHeight);
+      window.removeEventListener("resize", syncViewportHeight);
+      screen.style.removeProperty("--interview-viewport-height");
+      if (scrollArea) {
+        scrollArea.style.overflowY = previousOverflowY;
+        scrollArea.style.overscrollBehaviorY = previousOverscrollBehaviorY;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const transcript = transcriptRef.current;
-    if (!transcript) return;
-    transcript.scrollTo({
-      top: transcript.scrollHeight,
-      behavior: loading ? "auto" : "smooth"
+    if (!transcript || !latestTurn) return;
+
+    const frameId = window.requestAnimationFrame(() => {
+      const latestTurnElement = transcript.querySelector<HTMLElement>("[data-latest-turn='true']");
+      const nextTop =
+        latestTurn.role === "interviewer" && latestTurnElement
+          ? Math.max(0, latestTurnElement.offsetTop - 4)
+          : transcript.scrollHeight;
+      transcript.scrollTo({
+        top: nextTop,
+        behavior: turns.length > 1 ? "smooth" : "auto"
+      });
     });
-  }, [turns.length, loading]);
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [latestTurn, turns.length]);
 
   if (!blueprint || !currentQuestion) return null;
 
   return (
-    <section className="interview-screen flex min-w-0 flex-col overflow-hidden px-4 pt-4 md:h-full">
-      <header className="w-full min-w-0 shrink-0">
+    <section
+      ref={screenRef}
+      className="interview-screen flex min-w-0 flex-col overflow-hidden px-4 pt-4"
+    >
+      <header className="interview-header w-full min-w-0 shrink-0">
         <div className="relative flex h-10 items-center justify-center">
           <button
             type="button"
@@ -102,9 +156,13 @@ export function InterviewScreen() {
         className="interview-transcript mt-3 min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-label="面试对话记录"
       >
-        {turns.map((turn) =>
+        {turns.map((turn, index) =>
           turn.role === "interviewer" ? (
-            <div key={turn.id} className="flex w-full min-w-0 items-end gap-2">
+            <div
+              key={turn.id}
+              data-latest-turn={index === turns.length - 1 ? "true" : undefined}
+              className="flex w-full min-w-0 items-end gap-2"
+            >
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-cloud text-brand">
                 <Sparkles size={15} />
               </span>
@@ -144,13 +202,21 @@ export function InterviewScreen() {
               </div>
             </div>
           ) : turn.content === skippedAnswerValue ? (
-            <div key={turn.id} className="flex justify-center">
+            <div
+              key={turn.id}
+              data-latest-turn={index === turns.length - 1 ? "true" : undefined}
+              className="flex justify-center"
+            >
               <span className="rounded-full bg-[#eef3f8] px-3 py-1.5 text-xs font-medium text-[#71819a]">
                 已跳过此题
               </span>
             </div>
           ) : (
-            <div key={turn.id} className="flex w-full min-w-0 justify-end">
+            <div
+              key={turn.id}
+              data-latest-turn={index === turns.length - 1 ? "true" : undefined}
+              className="flex w-full min-w-0 justify-end"
+            >
               <div className="interview-bubble rounded-[14px] rounded-br-[4px] bg-brand px-3.5 py-3 text-white shadow-[0_8px_18px_rgba(54,120,255,0.18)]">
                 <p className="text-[11px] font-semibold text-white/75">我的回答</p>
                 <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-6 text-white [overflow-wrap:anywhere]">

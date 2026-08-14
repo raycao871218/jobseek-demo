@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import { createInterview, getInterview, submitAnswer } from "./api";
 
-type Stage = "prepare" | "interview" | "report";
+type Stage = "prepare" | "interview" | "report-generating" | "report";
 
 interface InterviewState {
   stage: Stage;
@@ -21,12 +21,17 @@ interface InterviewState {
   evaluations: AnswerEvaluation[];
   finalReport: FinalReport | null;
   settingsReturnVersion: number;
+  historyReturnVersion: number;
+  lastStartPayload: CreateInterviewPayload | null;
   loading: boolean;
   error: string | null;
   start: (payload: CreateInterviewPayload) => Promise<void>;
   answer: (value: string) => Promise<void>;
   restore: (sessionId: string) => Promise<void>;
   reconnect: () => Promise<void>;
+  revealReport: () => void;
+  restartInterview: () => Promise<void>;
+  returnToInterviewHistory: () => void;
   endInterview: () => void;
   reset: () => void;
 }
@@ -90,11 +95,13 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
   evaluations: [],
   finalReport: null,
   settingsReturnVersion: 0,
+  historyReturnVersion: 0,
+  lastStartPayload: null,
   loading: false,
   error: null,
 
   async start(payload) {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastStartPayload: payload });
     try {
       const data = await createInterview(payload);
       window.localStorage.setItem(storageKey, data.session_id);
@@ -153,7 +160,7 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
       }
 
       set({
-        stage: data.status === "completed" ? "report" : "interview",
+        stage: data.status === "completed" ? "report-generating" : "interview",
         currentQuestion: data.next_question,
         turns: nextTurns,
         evaluations: data.evaluation ? [...get().evaluations, data.evaluation] : get().evaluations,
@@ -210,6 +217,51 @@ export const useInterviewStore = create<InterviewState>((set, get) => ({
       loading: false,
       error: "暂时无法重新连接，请检查网络后再试。刷新页面也会自动尝试恢复。"
     });
+  },
+
+  revealReport() {
+    set({
+      stage: "report",
+      loading: false
+    });
+  },
+
+  async restartInterview() {
+    const payload = get().lastStartPayload;
+    if (!payload) {
+      get().endInterview();
+      return;
+    }
+
+    window.localStorage.removeItem(storageKey);
+    set({
+      stage: "prepare",
+      sessionId: null,
+      blueprint: null,
+      currentQuestion: null,
+      turns: [],
+      evaluations: [],
+      finalReport: null,
+      loading: false,
+      error: null
+    });
+    await get().start(payload);
+  },
+
+  returnToInterviewHistory() {
+    window.localStorage.removeItem(storageKey);
+    set((state) => ({
+      stage: "prepare",
+      sessionId: null,
+      blueprint: null,
+      currentQuestion: null,
+      turns: [],
+      evaluations: [],
+      finalReport: null,
+      historyReturnVersion: state.historyReturnVersion + 1,
+      loading: false,
+      error: null
+    }));
   },
 
   endInterview() {
